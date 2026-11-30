@@ -20,6 +20,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
   types:
     if: github.event.action != 'labeled' || github.event.label.name == 'run-ci'
+    timeout-minutes: 12 # GitHub cancels at 15 and drops the log of a cancelled job; failing sooner keeps it
     runs-on: macos-latest # package.json says os: darwin, so npm ci refuses on Linux
     steps:
       - uses: actions/checkout@v4
