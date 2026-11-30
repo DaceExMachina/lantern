@@ -4,7 +4,7 @@
 // steps back to it). It shows the verdict, the findings worst first (each linked to its line in the PR's diff), the ask and a
 // draft reply to copy, the follow-up posts, and the actions: open the PR, talk it over with the desk's session (when it is
 // running), dismiss the record, and at the far right post the ticked findings as a review (no button while none is ticked; its result sits beside it).
-// The ask links to the comment that makes it (askUrl). A finding's title steps into that finding on its own, in place of the record: its
+// The ask links to the comment that makes it (askUrl). A finding's row steps into that finding on its own (its title is the button; it stretches over the row), in place of the record: its
 // severity, file and line linked into the diff, title, explanation (the desk's Markdown, else its one-line detail), the code it cites (POST
 // /desk/code: the PR's change around it, coloured, else the file at the audited head, else nothing but the link) and anything else the desk
 // wrote on it; "All findings" or Escape steps back out to it in the list. A link into the reviews (store.reviewLink) opens its record here, at the finding
@@ -171,16 +171,16 @@ const dismiss = (r: DeskRecord) => { store.dismissReview(r); close(); };
       <h4>Findings</h4>
       <ul class="findings">
         <li v-for="{ f, i } in findings" :id="`finding-${i}`" :key="i" :class="{ done: sent.has(i) }">
-          <label>
+          <label class="check">
             <input v-if="sent.has(i)" type="checkbox" checked disabled aria-label="Already posted">
             <input v-else v-model="checked" type="checkbox" :value="i" :aria-label="`Post: ${f.title}`">
-            <span class="body">
-              <span :class="['sev', f.severity]">{{ f.severity }}</span>
-              <a v-if="f.file && lineUrl(f)" class="where" :href="lineUrl(f)" target="_blank" rel="noopener">{{ f.file }}{{ f.line ? `:${f.line}` : '' }}</a><span v-else-if="f.file" class="where">{{ f.file }}{{ f.line ? `:${f.line}` : '' }}</span>
-              <button class="what" :aria-label="`${f.title}: open this finding`" @click.prevent="step(i)">{{ f.title }}</button>
-              <span v-if="f.detail" class="detail">{{ f.detail }}</span>
-            </span>
           </label>
+          <span class="body">
+            <span :class="['sev', f.severity]">{{ f.severity }}</span>
+            <a v-if="f.file && lineUrl(f)" class="where" :href="lineUrl(f)" target="_blank" rel="noopener">{{ f.file }}{{ f.line ? `:${f.line}` : '' }}</a><span v-else-if="f.file" class="where">{{ f.file }}{{ f.line ? `:${f.line}` : '' }}</span>
+            <button class="what" :aria-label="`${f.title}: open this finding`" @click="step(i)">{{ f.title }}</button>
+            <span v-if="f.detail" class="detail">{{ f.detail }}</span>
+          </span>
         </li>
       </ul>
     </template>
