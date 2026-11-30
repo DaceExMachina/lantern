@@ -436,6 +436,13 @@ describe('the detail panel', () => {
     assert.strictEqual(view()?.querySelector('.title').textContent, 'Typo', 'a posted row opens too');
   });
 
+  test('the findings checkboxes keep the shared checkbox\'s display (its tick is centred by it), so no #review rule sets one', () => {
+    const css = readFileSync(join(__dirname, '../index.html'), 'utf8');
+    const rules = [...css.matchAll(/^\s*(#review[^{]*input[^{]*)\{([^}]*)\}/gm)];
+    assert.ok(rules.length > 0, 'found the rule that styles the findings checkbox');
+    assert.deepStrictEqual(rules.filter(([, , body]) => /(^|;)\s*display\s*:/.test(body)).map(r => r[1].trim()), [], 'a display here turns the tick into a bar');
+  });
+
   test('a finding\'s view shows the explanation as Markdown, with no raw HTML, safe links and highlighted code; without one, its detail', async () => {
     const explanation = 'Two callers **race** on `load()`.\n\n<script>alert(1)</script><img src=x onerror=alert(1)>\n\n[docs](https://example.com/a) [bad](javascript:alert(1)) ![pic](https://example.com/p.png)\n\n```ts\nconst a = 1;\n```';
     desk([rec(1, { findings: [{ severity: 'major', title: 'Race', detail: 'One line.', explanation }, { severity: 'minor', title: 'Plain', detail: 'Just this.' }] })]);
