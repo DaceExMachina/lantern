@@ -107,6 +107,7 @@ extension LanternServer {
 
 /// A link to a record's detail: lantern://review/<owner>/<repo>/<pr>, with #finding-<i> (its place in the record's findings), #summary or
 /// #ask. Any app can open one, so the app (main.swift) forwards the URL as it came to POST /desk/show, which holds it to these patterns.
+let PR_URL_ONLY = Re("^" + PR_URL.re.pattern + "$")
 let REVIEW_URL = Re("^lantern://review/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/([0-9]{1,9})/?$")
 let REVIEW_ANCHOR = Re("^(finding-[0-9]{1,4}|summary|ask)$")
 
@@ -190,6 +191,22 @@ extension LanternServer {
         let pr = m.flatMap { Int($0[2] ?? "") } ?? 0
         send("event: show\ndata: \(jsonText(["repo": pr > 0 ? m?[1] ?? "" : "", "pr": pr, "anchor": REVIEW_ANCHOR.test(anchor) ? anchor : ""]))\n\n")
         if handActivation { print("show") } // the app's window, its parent, comes forward (main.swift); a bare server (tests, previews) has no window
+        respond(c, 204)
+    }
+
+    /// POST /desk/priority { url, priority }: sets one PR's review priority (0 highest, 1 high, 3 low; 2 or null is the default, which clears it)
+    /// and leaves the others as they are, so a session can set one without sending the whole map the page's POST /settings replaces. 400 for
+    /// a url that isn't a GitHub PR's or a priority that isn't null or 0 to 3. A PR known merged or closed isn't kept, as with /settings (still 204).
+    /// Read them from the settings event (`curl -N localhost:7717/events`) or settings.json. curl -d '{"url":"https://github.com/o/r/pull/1","priority":0}' localhost:7717/desk/priority
+    func deskPriority(_ c: NWConnection, _ body: JSON?) {
+        guard let url = body?["url"] as? String, PR_URL_ONLY.test(url) else { return respond(c, 400) }
+        var map = settings["reviewPriority"] as? JSON ?? [:]
+        if let given = body?["priority"], !(given is NSNull) {
+            guard let n = (given as? NSNumber).flatMap({ CFGetTypeID($0) == CFBooleanGetTypeID() ? nil : $0.intValue }), (0...3).contains(n) else { return respond(c, 400) }
+            map[url] = n // 2 is dropped by keptPriorities
+        } else { map[url] = nil }
+        settings["reviewPriority"] = keptPriorities(map)
+        settingsChanged()
         respond(c, 204)
     }
 

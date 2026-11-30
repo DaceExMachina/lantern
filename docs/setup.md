@@ -117,6 +117,14 @@ Lantern keeps its settings in `settings.json` in `~/Library/Application Support/
 | `githubLogin` | gh's own account | Whose review requests the reviews list shows, for a `gh` whose account for a folder is an agent's rather than yours (a wrapper that picks a token by folder, say). Only requests addressed to that login count, not to a team it is in. Also set live with `curl -H 'Content-Type: application/json' -d '{"githubLogin":"you"}' http://127.0.0.1:7717/settings`. |
 | `supervisorPattern` | `"supervisor\|orchestrat"` | A regular expression, ignoring case, for agent types that fly as supervisors (a size up). |
 
+A review's priority (0 highest, 1 high, 3 low; 2 is normal and isn't stored) can be set for one PR from a shell, without sending the whole `reviewPriority` map the page does. `2` or `null` clears it, a bad value or a URL that isn't a GitHub PR's gets a 400, and open pages update live:
+
+```bash
+curl -H 'Content-Type: application/json' -d '{"url":"https://github.com/o/r/pull/1","priority":0}' http://127.0.0.1:7717/desk/priority
+```
+
+To read them, look at `reviewPriority` in `settings.json`, or in the `settings` event from `curl -N http://127.0.0.1:7717/events`.
+
 `LANTERN_PORT` in the environment beats the file, as in `open --env LANTERN_PORT=7718 ~/Applications/Lantern.app`.
 
 ## Known limits
