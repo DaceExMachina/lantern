@@ -210,6 +210,11 @@ final class LanternServer {
         let over: (Any?) -> Bool = { ["merged", "closed"].contains(str($0)) }
         return Set(reviews.filter { over($0["need"]) }.map { str($0["url"]) } + desk.filter { over(($0["closed"] as? JSON)?["state"]) }.map { str($0["url"]) })
     }
+    /// A review priority map as it's kept: only 0, 1 and 3 (2 is the default), and nothing for a PR known to be over.
+    func keptPriorities(_ given: JSON) -> JSON {
+        let ended = endedPRs
+        return given.filter { !ended.contains($0.key) && [0, 1, 3].contains(($0.value as? NSNumber)?.intValue ?? -1) }
+    }
     var owners: JSON = [:] // dead PR url -> the old session that made it (or NSNull: looked, found none); looked up once
     var resuming: [String: Double] = [:] // old session id -> when a ghost moth's click asked to resume it (pages fly the ghost off for a while)
     /// The stale list as the pages get it, each PR with its owner (and when a click asked to resume that session).
@@ -1072,6 +1077,7 @@ final class LanternServer {
         if json && req.url == "/desk/post" { return postDesk(c, body) }
         if json && req.url == "/desk/show" { return showDesk(c, body) }
         if json && req.url == "/desk/code" { return deskCode(c, body) }
+        if json && req.url == "/desk/priority" { return deskPriority(c, body) }
         // Bring a session's window to the front: its iTerm2 tab, else whatever focusElsewhere can do for its terminal.
         if json && req.url == "/focus" {
             guard let id = body?["id"] as? String, let s = sessions[id] else { return respond(c, 404) }
@@ -1224,8 +1230,7 @@ final class LanternServer {
                 // A priority stays while its PR is out of the list (sent back, un-requested, re-requested later), and drops once the PR is
                 // known merged or closed (endedPRs), so the map doesn't grow for ever.
                 if let given = j["reviewPriority"] as? JSON {
-                    let ended = endedPRs
-                    settings["reviewPriority"] = given.filter { !ended.contains($0.key) && [0, 1, 3].contains(($0.value as? NSNumber)?.intValue ?? -1) }; ok = true
+                    settings["reviewPriority"] = keptPriorities(given); ok = true
                 }
                 // what the page remembers about each PR's desk record, as its news then (a string the page makes), the whole `{ url: news }`
                 // map each time: when I last opened it, and when I dismissed it (the desk's files stay). Only listed PRs stay.

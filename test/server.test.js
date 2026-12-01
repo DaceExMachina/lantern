@@ -1760,6 +1760,32 @@ test('reviews: each PR asking for my review carries its need', async t => {
   assert.deepStrictEqual(reviews.map(r => [r.label, r.need, r.author]), [['r#1', 'failing', null], ['r#2', 'draft', 'octo'], ['r#3', 'waiting', null]], 'the author comes along (null when GitHub has none)');
 });
 
+test('POST /desk/priority sets one PR\'s priority, leaving the rest; 2 clears; a bad value or url is 400; an ended PR is not kept; pages hear it', async t => {
+  const a = 'https://github.com/o/r/pull/1', b = 'https://github.com/o/r/pull/2', ended = 'https://github.com/o/r/pull/7';
+  const files = { 'data/settings.json': JSON.stringify({ reviewPriority: { [a]: 1 } }),
+    '.ghbus/reviews/o__r__7.json': JSON.stringify({ repo: 'o/r', pr: 7, title: 'x', kind: 'review', status: 'ready', head: 'h', at: '2026-11-01T10:00:00Z', closed: { state: 'merged', at: '2026-11-02T10:00:00Z' } }) };
+  const base = await serve(t, files);
+  await until(async () => (await snapshot(base)).desk?.records?.length === 1, 'the desk record');
+  const set = async body => (await post(base, '/desk/priority', body)).status, held = async () => (await snapshot(base)).settings.reviewPriority;
+  let text = ''; // a page already connected: its settings events so far
+  const req = http.get(base + '/events', res => res.on('data', chunk => { text += chunk; }));
+  t.after(() => req.destroy());
+  const heard = () => [...text.matchAll(/^event: settings\ndata: (.*)$/gm)].map(m => JSON.parse(m[1]).reviewPriority);
+  await until(() => heard().length, 'the page to connect');
+  assert.strictEqual(await set({ url: b, priority: 0 }), 204);
+  assert.deepStrictEqual(await held(), { [a]: 1, [b]: 0 }, 'one set, the other left alone (0 is a real value)');
+  await until(() => heard().at(-1)?.[a] === 1 && heard().at(-1)?.[b] === 0, 'the connected page to hear a settings event');
+  assert.strictEqual(await set({ url: a, priority: 2 }), 204);
+  assert.deepStrictEqual(await held(), { [b]: 0 }, '2 clears');
+  assert.strictEqual(await set({ url: b, priority: null }), 204);
+  assert.deepStrictEqual(await held(), {}, 'null clears too');
+  assert.strictEqual(await set({ url: ended, priority: 1 }), 204);
+  assert.deepStrictEqual(await held(), {}, 'a merged PR is not stored');
+  for (const bad of [{ url: a, priority: 4 }, { url: a, priority: 'high' }, { url: a, priority: true }, { url: 'nope', priority: 1 }, { url: a + 'x', priority: 1 }, { priority: 1 }])
+    assert.strictEqual(await set(bad), 400, JSON.stringify(bad));
+  assert.deepStrictEqual(await held(), {}, 'a refusal changes nothing');
+});
+
 test('reviews: a priority is kept in settings.json, defaults to 2 (not stored), survives a restart, outlives leaving the list, and drops once its PR is merged or closed', async t => {
   const { gh, repo } = ghRepo([]);
   const files = { 'data/settings.json': '{"reviewPriority": {"https://github.com/o/r/pull/9": 0}}',
