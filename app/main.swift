@@ -87,6 +87,15 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
             window.setFrame(NSRect(x: n[0], y: n[1], width: n[2], height: n[3]), display: false)
         } else { window.center() }
         window.delegate = self
+        // WebKit pauses a covered window's page by itself, but nothing tells it the lid is shut on a Mac kept awake (pmset
+        // disablesleep), and with no display refresh the page's fallback timer (wiring.ts) still draws every frame. So the web
+        // view hides whenever nobody can see it (canSee, Seen.swift), which pauses it the same way. The lid posts no AppKit
+        // notification, so a slow check catches it.
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(self, selector: #selector(checkSeen), name: NSWorkspace.screensDidSleepNotification, object: nil)
+        ws.addObserver(self, selector: #selector(checkSeen), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(checkSeen), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.checkSeen() }
         window.makeKeyAndOrderFront(nil)
         // The saved frame is the windowed one (in full screen the frame is the whole display), so full screen is remembered
         // separately. The saved frame puts the window back on its display first; full screen then takes over that display.
@@ -127,6 +136,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     func saveFrame() { if !window.styleMask.contains(.fullScreen) { window.saveFrame(usingName: "Lantern") } }
     func windowDidMove(_ note: Notification) { saveFrame() }
     func windowDidResize(_ note: Notification) { saveFrame() }
+    @objc func checkSeen() { web.isHidden = !canSee(window.screen) }
+    func windowDidChangeScreen(_ note: Notification) { checkSeen() }
+    func windowDidChangeOcclusionState(_ note: Notification) { checkSeen() }
     func windowDidEnterFullScreen(_ note: Notification) { UserDefaults.standard.set(true, forKey: "fullScreen") }
     func windowDidExitFullScreen(_ note: Notification) { UserDefaults.standard.set(false, forKey: "fullScreen") }
 
