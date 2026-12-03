@@ -302,11 +302,9 @@ export type Moth = SessionMoth | AgentMoth;
 export type CardAt = 'moth' | 'flies';
 /** A stale PR's wisp or a ghost moth, as a hover target (stale.ts). */
 export interface StaleTarget { stale: StalePR; zone: Zone }
-/** A review request's firefly around the lantern (frame.ts reviewZones). */
-export interface ReviewTarget { review: Review; zone: Zone }
 export interface GhostTarget { ghost: Ghost; zone: Zone }
 /** What a hover area shows the card for. */
-export type Hovered = SessionMoth | StaleTarget | GhostTarget | ReviewTarget;
+export type Hovered = SessionMoth | StaleTarget | GhostTarget;
 /** A hover area: a plain circle in scene units, hit-tested in JS (card.ts). */
 export interface Zone {
   x: number; y: number; r: number; off: boolean; readonly target: Hovered; onClick: () => void; cardAt?: CardAt | undefined; menu?: () => void;

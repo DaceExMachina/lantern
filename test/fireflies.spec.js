@@ -6,9 +6,8 @@ import { mount } from '@vue/test-utils';
 import { afterEach, test, vi } from 'vitest';
 import DevPanel from '../src/components/DevPanel.vue';
 import { toggleDevPanel } from '../src/dev';
-import { zoneAt, zones } from '../src/scene/card';
 import { BLEND, FLY, exitAt, flyLights, lampVary, lanternFlies, leaveStep, loopStart, offBoard, swarm } from '../src/scene/fireflies';
-import { mothFireflies, reviewZones } from '../src/scene/frame';
+import { mothFireflies } from '../src/scene/frame';
 import { hex } from '../src/scene/lanterns';
 import { live } from '../src/scene/live';
 import { VIEW } from '../src/scene/scene';
@@ -185,20 +184,19 @@ test('a session with more than 10 PRs: a merge nobody saw does not push a showin
   assert.strictEqual(mm.flies.has(`${URL}/12`), false, 'and the one nobody saw gets none');
 });
 
-test('a firefly circling the lantern for a review request is hovered for its PR, and goes with the request', () => {
-  const review = { url: URL, label: 'o/r#7', title: 'Fix it', need: 'failing', seen: 0 };
-  live.reviews = [review];
-  swarm(lanternFlies, new Map([[URL, review]]), [340, 320], [125, 170], 1 / 60, T0);
-  reviewZones();
-  const { x, y } = lanternFlies.get(URL), hit = zoneAt(zones, x, y);
-  assert.ok(hit, 'the area is on the firefly');
-  assert.strictEqual(hit.target.review, review);
-  assert.strictEqual(zoneAt(zones, x + 60, y), null, 'and only on it');
-  live.reviews = [];
-  for (const at of [10000, 13000]) swarm(lanternFlies, new Map(), [340, 320], [125, 170], 1 / 60, T0 + at); // it drifts off for 2.5s
-  assert.strictEqual(lanternFlies.size, 0);
-  reviewZones();
-  assert.strictEqual(zoneAt(zones, x, y), null, 'a review done leaves no area behind');
+test('the fireflies circling the lantern for review requests have no hover area, while a moth\'s own PR fireflies keep theirs', async () => {
+  layOut(); vi.resetModules(); // the real frame wants the page's own markup
+  const [{ live }, frame, fireflies, lanterns, card] = await Promise.all(['live', 'frame', 'fireflies', 'lanterns', 'card'].map(f => import(`../src/scene/${f}.ts`)));
+  lanterns.applyStyle('barrel');
+  live.reviews = [{ url: URL, label: 'o/r#7', title: 'Fix it', need: 'failing', seen: 0 }];
+  frame.frame(1000);
+  const { x, y } = fireflies.lanternFlies.get(URL); // reaching this line proves the review firefly is on the scene
+  assert.strictEqual(card.zoneAt(card.zones, x, y), null, 'hovering a review firefly shows no card');
+  assert.strictEqual(card.zones.size, 0, 'and the frame made no area for it');
+  const m = { key: 's', home: [340, 320], flies: new Map([['p', {}]]), zone: {} };
+  frame.mothZones(m, true);
+  const own = card.zoneAt(card.zones, m.fx, m.fy);
+  assert.strictEqual(own?.target, m, 'a moth\'s own PR fireflies still open its card');
 });
 
 test('the lamp swarm leaves out reviews already flying on a moth, and brings one back when its session goes', () => {

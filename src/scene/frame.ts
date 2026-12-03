@@ -10,9 +10,9 @@ import { FIREFLY_BLOOM, FLY, addFlyLight, byUrgency, dimLights, lampVary, lanter
 import { GOLD, goldLook, stepMessages } from './messages';
 import { DULL, bloomColour, fadeAt, flyFadeAt, greyAt, haloAt, stepLit, stepSpot, turnDown } from './spot';
 import { drawStale, ghosts, settle } from './stale';
-import { hideCard, hoverZone, placeCard, zones } from './card';
+import { hideCard, placeCard, zones } from './card';
 import type { Light } from './background';
-import type { FlyState, Moth, Point, ReviewTarget, Scorch, SessionMoth, Style, Vec3 } from '../types';
+import type { FlyState, Moth, Point, Scorch, SessionMoth, Style, Vec3 } from '../types';
 import type { Wing } from './scene';
 
 // ---- animation ---------------------------------------------------------------
@@ -194,7 +194,7 @@ export function frame(t: number) {
   drawShine(s, flame);
   drawHeat(s, flame);
   if (style.shine && !AMBIENT) drawLeaves(s); // the second screen hides the lantern, as drawShine does
-  if (!AMBIENT) { const n = live.flyLightN; swarm(lanternFlies, new Map(offBoard(live.reviewsOn ? live.reviews : [], live.raw, live.staleOn ? live.stalePRs : []).map(r => [r.url, r])), lightAt(), [125, 170], dt, Date.now(), lampVary); dimLights(n, flyFadeAt(0)); reviewZones(); } // a third while a bookmark's hovered (spot.ts)
+  if (!AMBIENT) { const n = live.flyLightN; swarm(lanternFlies, new Map(offBoard(live.reviewsOn ? live.reviews : [], live.raw, live.staleOn ? live.stalePRs : []).map(r => [r.url, r])), lightAt(), [125, 170], dt, Date.now(), lampVary); dimLights(n, flyFadeAt(0)); } // a third while a bookmark's hovered (spot.ts)
   stepMessages(t); // where messages' gold pulses are, for the moths and threads below
   for (const [k, m] of live.moths) {
     const aim = mothTarget(k, m, dt, s);
@@ -846,21 +846,6 @@ export function mothFireflies(m: SessionMoth, dt: number, s: number) {
     put(m.flyLine, 'd', bowed(hx, hy, jx, jy, m, s, threadBow));
   }
   put(m.flyLine, 'opacity', tied ? 0.2 : 0);
-}
-
-// Each firefly circling the lantern for a review request has a hover area on it, showing the PR's card; a double click opens the PR.
-const reviewCards = new Map<string, ReviewTarget>();
-export function reviewZones() {
-  for (const [url, card] of reviewCards) if (!lanternFlies.has(url)) { zones.delete(card.zone); reviewCards.delete(url); }
-  for (const [url, f] of lanternFlies) {
-    const review = live.reviews.find(r => r.url === url);
-    let card = reviewCards.get(url);
-    if (!card && review) {
-      const target: ReviewTarget = { review, zone: hoverZone(() => target, () => { open(url, '_blank', 'noopener'); }, 20) };
-      reviewCards.set(url, card = target);
-    }
-    if (card) Object.assign(card.zone, { x: f.x, y: f.y, off: !!f.leave });
-  }
 }
 
 // The hover area sits on the moth's home, or on its landing spot with the lantern at rest, not on the moth, so it
