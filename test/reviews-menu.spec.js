@@ -10,6 +10,7 @@ import { createApp, nextTick } from 'vue';
 import NowPlaying from '../src/components/NowPlaying.vue';
 import ReviewDetail from '../src/components/ReviewDetail.vue';
 import ReviewsMenu from '../src/components/ReviewsMenu.vue';
+import { stacked } from '../src/scene/card';
 import { flyColour } from '../src/scene/fireflies';
 import { useLanternStore } from '../src/stores/lantern';
 import { parseDesk, parseSettings } from '../src/types';
@@ -127,6 +128,35 @@ test('with review requests switched off in the settings there is no button, and 
   assert.ok(!document.getElementById('reviews'));
   store.settings = parseSettings({ reviews: true }); await nextTick();
   assert.ok(button());
+});
+
+// Stacks come from branches alone: a PR whose base is another listed PR's head, in the same repo, sits under it.
+test('stacked gathers a chain from its root down, under it at one level, and leaves unrelated PRs alone', () => {
+  const pr = (repo, n, head, base) => ({ url: `https://github.com/acme/${repo}/pull/${n}`, head, base });
+  const list = [
+    pr('app', 3, 'c', 'b'), // the chain's tip comes first, so the chain is listed here
+    pr('app', 9, 'solo', 'main'), // no relation
+    pr('app', 1, 'a', 'main'), // the chain's root
+    pr('app', 7, 'x', 'gone'), // its parent isn't listed: a root
+    pr('app', 2, 'b', 'a'),
+    pr('widgets', 4, 'feat', 'main'), pr('gadgets', 5, 'next', 'feat'), // the same branch name in two repos: no stack
+    { url: 'https://github.com/acme/app/pull/8' }, // no branches (a desk record's row)
+  ];
+  assert.deepStrictEqual(stacked(list).map(p => `${p.url.split('/').at(-3)}#${p.url.split('/').at(-1)}${p.under ? ' under' : ''}`),
+    ['app#1', 'app#2 under', 'app#3 under', 'app#9', 'app#7', 'widgets#4', 'gadgets#5', 'app#8']);
+  assert.strictEqual(stacked([pr('app', 1, 'a', 'b'), pr('app', 2, 'b', 'a')]).length, 2, 'branches that loop are each listed once');
+});
+
+test('a stacked PR\'s row sits under its root, indented one step however deep, and the stack follows its most urgent PR', async () => {
+  const pr = (n, head, base, need = 'waiting') => ({ url: `https://github.com/acme/widgets/pull/${n}`, label: `widgets#${n}`, title: `T${n}`, need, head, base });
+  store.reviews = [pr(1, 'a', 'main'), pr(2, 'b', 'a'), pr(3, 'c', 'b', 'failing'), pr(4, 'd', 'main', 'changes')];
+  await nextTick();
+  const shown = () => [...document.querySelectorAll('#reviews .row')].map(r => `${r.dataset.url.split('/').at(-1)}${r.classList.contains('under') ? ' under' : ''}`);
+  assert.deepStrictEqual(shown(), ['1', '2 under', '3 under', '4'], 'widgets#3 is failing, worse than #4\'s changes, so its stack comes first');
+  store.settings = parseSettings({ reviewPriority: { [pr(4).url]: 0 } }); await nextTick();
+  assert.deepStrictEqual(shown(), ['4', '1', '2 under', '3 under'], 'a stack never splits: #4 goes first and the chain stays together');
+  const css = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
+  assert.match(css, /#reviews \.row\.under \.go \{ padding-left: calc\(var\(--space-2\) \+ var\(--space-4\)\); \}/, 'one step in, from the tokens');
 });
 
 test('a review\'s priority defaults to normal, is picked directly from four icons, and sorts the list, highest (0) first, then worst first', async () => {

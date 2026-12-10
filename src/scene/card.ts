@@ -159,6 +159,28 @@ export function repoOf(url: string) {
   const full = new URL(url).pathname.split('/').slice(1, 3).join('/');
   return { full, name: full.split('/')[1] ?? full };
 }
+// PRs grouped into stacks by their branches, whatever tool made them: one whose base is another listed PR's head, in the same
+// repo, stacks on it. Each stack is listed where its first PR in `prs` falls: its root (the one with no listed parent), then the
+// rest in chain order, each `under` it. A PR whose parent isn't in `prs` is a root.
+export function stacked<P extends { url: string; head?: Opt<string>; base?: Opt<string> }>(prs: P[]) {
+  const at = (p: P, branch: Opt<string>) => branch ? `${repoOf(p.url).full} ${branch}` : '';
+  const byHead = new Map(prs.filter(p => p.head).map(p => [at(p, p.head), p]));
+  const parent = (p: P) => byHead.get(at(p, p.base));
+  const kids = new Map<P, P[]>();
+  for (const p of prs) { const up = parent(p); if (up) kids.set(up, [...kids.get(up) ?? [], p]); }
+  const out: (P & { under: boolean })[] = [], done = new Set<P>();
+  const add = (p: P, under: boolean) => {
+    if (done.has(p)) return;
+    done.add(p); out.push({ ...p, under });
+    for (const k of kids.get(p) ?? []) add(k, true);
+  };
+  for (const p of prs) {
+    let root = p;
+    for (const seen = new Set([p]); ;) { const up = parent(root); if (!up || seen.has(up)) break; seen.add(up); root = up; } // seen: branches that loop have no root
+    add(root, false);
+  }
+  return out;
+}
 // A PR's title where a card doesn't already show it in full: a chip (a bare number), or a list row
 // whose title is cut short. It's the badges' tooltip (#prTip, outside the redrawn rows so a redraw leaves it be), shown
 // while hovered or focused and placed as a badge's is (tipSpot).

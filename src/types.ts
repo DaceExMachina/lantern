@@ -63,8 +63,8 @@ export const isSession = (x: unknown): x is Session => isRecord(x)
 
 // ---- the other events
 /** A PR waiting on my review. */
-export interface Review extends FlyState { url: string; label: string; title: string | null; author?: Opt<string>; assigned?: Opt<boolean> }
-export const isReview = (x: unknown): x is Review => isRecord(x) && isString(x['url']) && isString(x['label']) && isStringOrNull(x['title']) && isString(x['need']) && optString(x['author']) && optBoolean(x['assigned']);
+export interface Review extends FlyState { url: string; label: string; title: string | null; author?: Opt<string>; assigned?: Opt<boolean>; head?: Opt<string>; base?: Opt<string> } // head, base: its branches
+export const isReview = (x: unknown): x is Review => isRecord(x) && isString(x['url']) && isString(x['label']) && isStringOrNull(x['title']) && isString(x['need']) && optString(x['author']) && optBoolean(x['assigned']) && optString(x['head']) && optString(x['base']);
 /** One of the review desk's records (~/.ghbus/reviews, see the review-desk skill): an audit of a PR asked of me (kind review), a mention
  *  of me, or a follow-up (someone posted on a PR I reviewed or commented on). `url` is the PR's, from the server. */
 export const SEVERITIES = ['blocker', 'major', 'minor', 'nit']; // worst first; a finding with another severity counts as "other"

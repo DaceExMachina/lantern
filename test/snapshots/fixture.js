@@ -208,6 +208,18 @@
       if (at((x.left + x.right) / 2, (x.top + x.bottom) / 2) !== rm) errs.push('the bookmark\'s cross isn\'t its own button');
       if (at(face.left + 4, (face.top + face.bottom) / 2) !== go) errs.push('the bookmark\'s row isn\'t its go button');
     }, snap('bookmarks'), () => { page.$('bookmarks').hidePopover(); }],
+    // the reviews dropdown with a stack in it (made-up PRs): widgets#312 is based on #311's branch and #313 on #312's, so both sit one
+    // step under #311, and the stack comes first because #313 is failing. gadgets#40 shares a branch name with widgets, but not a repo.
+    ...Q.has('panel') || innerWidth < 520 ? [] : [async () => { // the dropdown is hidden in a narrow window
+      const pr = (repo, n, title, need, head, base) => ({ url: `https://github.com/acme/${repo}/pull/${n}`, label: `${repo}#${n}`, title, need, author: 'octocat', head, base });
+      emit('reviews', [pr('widgets', 311, 'Add the widget registry', 'waiting', 'registry', 'main'), pr('widgets', 312, 'Registry: look widgets up by name', 'waiting', 'registry-lookup', 'registry'),
+        pr('widgets', 313, 'Registry: cache the lookups', 'failing', 'registry-cache', 'registry-lookup'), pr('gadgets', 40, 'Gadgets on the registry branch', 'changes', 'gadget-registry', 'registry'),
+        { url: 'https://github.com/acme/app/pull/90', label: 'app#90', title: 'Review me', need: 'failing' }]);
+      await Promise.resolve();
+      page.$('reviews').showPopover();
+      const under = [...page.$('reviews').querySelectorAll('.row')].map(r => `${r.querySelector('b').textContent}${r.classList.contains('under') ? ' under' : ''}`).join(', ');
+      if (under !== 'widgets#311, widgets#312 under, widgets#313 under, app#90, gadgets#40') errs.push(`the reviews list isn't stacked: ${under}`);
+    }, snap('reviews'), () => { page.$('reviews').hidePopover(); }],
   ];
   // Hit areas fill their zones (CONTRIBUTING.md, "Button bars"): each corner of the header's buttons and an agent row
   // lands on that control, the header's out to the card's own corners.

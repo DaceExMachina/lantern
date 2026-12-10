@@ -1752,12 +1752,13 @@ test('reviews: each PR asking for my review carries its need', async t => {
   const { gh, repo } = ghRepo([]);
   const check = state => ({ commits: { nodes: [{ commit: { statusCheckRollup: { state } } }] } });
   fs.writeFileSync(path.join(path.dirname(gh), 'prs.json'), JSON.stringify({ data: { mine: { nodes: [] }, closed: { nodes: [] }, reviews: { nodes: [
-    { ...prNode(1, iso(Date.now())), ...check('FAILURE') }, { ...prNode(2, iso(Date.now())), author: { login: 'octo' } }, { ...prNode(3, iso(Date.now())), isDraft: false }] } } }));
+    { ...prNode(1, iso(Date.now())), ...check('FAILURE') }, { ...prNode(2, iso(Date.now())), author: { login: 'octo' }, baseRefName: 'b1' }, { ...prNode(3, iso(Date.now())), isDraft: false }] } } }));
   const base = await serve(t, {}, () => {}, { LANTERN_GH: gh });
   await post(base, '/event', { session_id: 's1', hook_event_name: 'UserPromptSubmit', cwd: repo, prompt: 'go' });
   await post(base, '/settings', { github: true });
   const { reviews } = await until(async () => { const s = await snapshot(base); return s.reviews?.length === 3 && s; }, 'a refresh to list the reviews');
   assert.deepStrictEqual(reviews.map(r => [r.label, r.need, r.author]), [['r#1', 'failing', null], ['r#2', 'draft', 'octo'], ['r#3', 'waiting', null]], 'the author comes along (null when GitHub has none)');
+  assert.deepStrictEqual(reviews.map(r => [r.head, r.base]), [['b1', null], ['b2', 'b1'], ['b3', null]], 'and its branches, which stack the list');
 });
 
 test('POST /desk/priority sets one PR\'s priority, leaving the rest; 2 clears; a bad value or url is 400; an ended PR is not kept; pages hear it', async t => {
