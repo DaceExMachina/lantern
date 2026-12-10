@@ -2,12 +2,18 @@
 // nothing that flies goes up into it: moths, fireflies, ghosts and wisps are kept below src/scene/scene.ts's roof(). Outside
 // the app (--titlebar 0) the roof is the window's top edge and nothing changes.
 import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createPinia } from 'pinia';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { createApp, nextTick } from 'vue';
+import ReviewsMenu from '../src/components/ReviewsMenu.vue';
 import { swarm } from '../src/scene/fireflies';
 import { mothMove } from '../src/scene/frame';
 import { live } from '../src/scene/live';
 import { VIEW, roof, titlebar } from '../src/scene/scene';
 import { settle } from '../src/scene/stale';
+import { useLanternStore } from '../src/stores/lantern';
 
 const BAR = 28, saved = { ...VIEW };
 // a window 500 x 400 scene units at 2 px a unit, laid out as fitView does, in the app
@@ -40,6 +46,25 @@ test('a firefly circling a home at the top edge never goes above the roof', () =
     for (const f of flies.values()) top = Math.min(top, f.y);
   }
   assert.ok(flies.size === 8 && top >= roof(), `highest y ${top}, roof ${roof()}`);
+});
+
+// Every popover is capped to the window less the strip (index.html's .flyup), not just the ones that name it, and one a popup
+// opens from a PR row (the priority picker) is placed below the strip however near the top its row is.
+test('every flyup stops below the strip, its padding and border inside the cap', () => {
+  const css = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
+  assert.match(css.match(/^\s*\.flyup \{[^}]*\}/m)?.[0], /box-sizing: border-box/);
+  assert.match(css.match(/^\s*\.flyup:popover-open \{[^}]*\}/m)?.[0], /max-height: calc\(100vh - 52px - max\(var\(--space-5\), var\(--titlebar\)\)\)/);
+});
+
+test('a review\'s priority picker opens below the strip, even over the top row', async () => {
+  const pinia = createPinia(), store = useLanternStore(pinia), app = createApp(ReviewsMenu).use(pinia);
+  app.mount('#reviewsSlot');
+  store.reviews = [{ url: 'https://github.com/o/app/pull/1', label: 'app#1', title: 'T1', need: 'waiting' }];
+  await nextTick();
+  document.querySelector('#reviews .pri').click(); // the rows have no layout here: the row, and so the picker, would sit at the window's top
+  await nextTick(); await nextTick();
+  assert.ok(parseFloat(document.querySelector('#reviews .pick').style.top) >= BAR, document.querySelector('#reviews .pick').style.top);
+  app.unmount();
 });
 
 test('outside the app the roof is the window\'s top edge', async () => {

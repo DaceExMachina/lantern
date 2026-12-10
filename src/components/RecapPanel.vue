@@ -13,7 +13,7 @@ import { flyColour } from '../scene/fireflies';
 import { WARM, mix } from '../scene/lanterns';
 import { gutterFor, daySessions, starAxis } from '../scene/recap';
 import type { Star } from '../scene/recap';
-import { nth, post } from '../scene/scene';
+import { nth, post, titlebar } from '../scene/scene';
 import { sessions } from '../scene/state';
 import { ACHIEVEMENTS, MIN, MOTHS, clock, dayKey, dayRibbon, followRibbon, headline, slices } from '../scene/stats';
 import { useLanternStore } from '../stores/lantern';
@@ -70,7 +70,7 @@ async function showStar(i: number | null) {
   if (!el || !popover) return;
   const r = popover.getBoundingClientRect(), below = r.bottom + 8;
   el.style.left = `${r.left}px`; el.style.width = `${r.width}px`;
-  el.style.top = `${below + el.offsetHeight <= innerHeight - 8 || r.top - 8 - el.offsetHeight < 8 ? below : r.top - 8 - el.offsetHeight}px`;
+  el.style.top = `${below + el.offsetHeight <= innerHeight - 8 || r.top - 8 - el.offsetHeight < Math.max(8, titlebar()) ? below : r.top - 8 - el.offsetHeight}px`;
 }
 const pick = (i: number) => { picked.value = picked.value === i ? null : i; showStar(i); };
 const enter = (i: number) => { onStar = true; if (picked.value == null) showStar(i); };

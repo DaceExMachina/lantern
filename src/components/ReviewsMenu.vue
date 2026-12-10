@@ -10,6 +10,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { NEED, cutShort, hidePrTip, showPrTip, worstFirst } from '../scene/card';
 import { flyColour, offBoard } from '../scene/fireflies';
+import { titlebar } from '../scene/scene';
 import { useLanternStore } from '../stores/lantern';
 import { SEVERITIES } from '../types';
 import type { DeskRecord, Opt } from '../types';
@@ -48,9 +49,9 @@ const open = (url: string) => {
   picking.value = url;
   void nextTick(() => {
     const pick = rowOf(url)?.querySelector<HTMLElement>('.pick'), now = pick?.querySelector<HTMLElement>('[aria-pressed=true]');
-    if (r && pick && now) { // like a macOS pop-up menu: the current choice sits over the button, the rest above and below; kept inside the window
+    if (r && pick && now) { // like a macOS pop-up menu: the current choice sits over the button, the rest above and below; kept inside the window, below the drag strip
       const mid = (b: DOMRect) => b.top + b.height / 2, top = at.value.top + mid(r) - mid(now.getBoundingClientRect());
-      at.value.top = Math.max(4, Math.min(top, innerHeight - 4 - pick.offsetHeight));
+      at.value.top = Math.max(4, titlebar(), Math.min(top, innerHeight - 4 - pick.offsetHeight));
     }
     now?.focus();
   });
