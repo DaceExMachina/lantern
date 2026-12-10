@@ -74,9 +74,9 @@
   .corner:hover { color: var(--ink-hover); }
   #quiet.on svg path:first-child { fill: currentColor; } /* a full moon... well, a filled one, while quiet is on */
   .corner:focus-visible { outline: 1px solid var(--focus); outline-offset: -3px; }
-  .flyup { inset: auto var(--space-3) 52px auto; margin: 0; width: 260px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  .flyup { inset: auto var(--space-3) 52px auto; margin: 0; box-sizing: border-box; width: 290px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
     padding: var(--space-3) 14px; color: var(--ink); font-size: var(--text-sm); line-height: 1.5; box-shadow: var(--shadow-lg); }
-  .flyup:popover-open { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 72px); overflow-y: auto; }
+  .flyup:popover-open { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 52px - max(var(--space-5), var(--titlebar))); overflow-y: auto; } /* stops below the drag strip and scrolls inside (52px is the bottom inset); border-box, so the padding and border are inside the cap */
   #help { border-top: 1px solid var(--line-soft); padding-top: 10px; }
   #help summary { cursor: pointer; color: var(--accent-violet); }
   #help summary:hover { color: var(--ink-hover); }
@@ -251,7 +251,7 @@
   #reviewsButton .n { font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
   #reviewsButton:hover { color: var(--ink-hover); }
   #reviewsButton:focus-visible { outline: 1px solid var(--focus); outline-offset: -3px; }
-  #reviews { max-height: calc(100vh - 52px - max(var(--space-5), var(--titlebar))); /* stops below the drag strip, like #stats and #recap; scrolls inside (.flyup's 52px is its bottom inset) */ left: var(--space-3); right: auto; width: 300px; max-width: calc(100vw - 2 * var(--space-3)); padding: var(--space-2) 0; gap: 0; }
+  #reviews { left: var(--space-3); right: auto; width: 300px; max-width: calc(100vw - 2 * var(--space-3)); padding: var(--space-2) 0; gap: 0; }
   /* the review desk in the list: where its audit stands at the end of a row, a follow-up's speech bubble, and a dot for news */
   #reviews button.go { all: unset; box-sizing: border-box; cursor: pointer; display: block; width: 100%; padding: 0 var(--space-2); } /* a row that opens the detail, laid out like a link row */
   #reviews .me .bubble { flex: none; display: flex; align-items: center; gap: var(--space-0-5); color: var(--accent-violet); }
@@ -379,7 +379,7 @@
   .uring .arc.faint { opacity: var(--faded); } /* RAM: what isn't compressed, under the compressed part at full strength */
   #usage { inset: calc(max(var(--space-2), var(--titlebar)) + var(--space-1) + var(--hud) * 1.5 + var(--space-3)) auto auto var(--space-3); width: 320px; max-width: calc(100vw - 2 * var(--space-3)); box-sizing: border-box; max-height: calc(100vh - max(var(--space-2), var(--titlebar)) - var(--space-1) - var(--hud) * 1.5 - var(--space-3) - var(--space-6)); padding: var(--space-4); /* below its top, it stops clear of the footer and scrolls inside */ gap: var(--space-4); font-size: var(--text-xs); color: var(--ink); font-variant-numeric: tabular-nums; }
   /* the bookmarks (src/components/BookmarksMenu.vue): a footer corner button beside stats, its list flying up like the reviews' */
-  #bookmarks { max-height: calc(100vh - 52px - max(var(--space-5), var(--titlebar))); width: 300px; max-width: calc(100vw - 2 * var(--space-3)); padding: var(--space-2) 0; gap: 0; }
+  #bookmarks { width: 300px; max-width: calc(100vw - 2 * var(--space-3)); padding: var(--space-2) 0; gap: 0; }
   /* a row is its go button, the full width, with the remove cross over the right end of its face, so the row's hover takes in the cross */
   #bookmarks .row { position: relative; }
   #bookmarks button { all: unset; box-sizing: border-box; cursor: pointer; }
@@ -466,7 +466,7 @@
   .panel .corner:last-child { padding-right: var(--space-1-5); }
   .panel #reviewsButton { padding-left: var(--space-1-5); }
   .panel #reviews { left: var(--space-1-5); }
-  .panel .flyup { right: var(--space-1-5); bottom: 36px; width: min(260px, calc(100vw - 12px)); }
+  .panel .flyup { right: var(--space-1-5); bottom: 36px; width: min(290px, calc(100vw - 12px)); }
   .panel #card { max-width: 210px; font-size: var(--text-xs); }
   .panel .notify { display: none; }
   /* screensaver mode (opened with ?screensaver): just the scene, with the glow running to the screen's edges */
