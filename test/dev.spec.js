@@ -77,3 +77,17 @@ test('the backtick opens and closes the panel, but not while typing in a text fi
   expect(w.find('.dev').isVisible()).toBe(false);
   w.unmount();
 });
+
+test('the focus icon picker: the URL picks the card\'s focus icon, and the panel switches it live', async () => {
+  const { dev, DevPanel } = await load('?dev&focusicon=target');
+  const { default: FocusIcon, FOCUS_ICONS } = await import('../src/components/FocusIcon.vue');
+  const icon = mount(FocusIcon, { props: { on: true } }), paths = () => icon.findAll('path').map(p => p.attributes('d'));
+  expect(paths()).toEqual([FOCUS_ICONS.target.line, FOCUS_ICONS.target.dot]);
+  expect(icon.findAll('path')[1].attributes('fill')).toBe('currentColor');
+  dev.toggleDevPanel();
+  const w = mount(DevPanel);
+  await w.find('select').setValue('eye');
+  await icon.vm.$nextTick();
+  expect(paths()).toEqual([FOCUS_ICONS.eye.line, FOCUS_ICONS.eye.dot]);
+  expect(location.search).toBe('?dev&focusicon=eye');
+});
