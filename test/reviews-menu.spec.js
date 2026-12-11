@@ -219,6 +219,17 @@ test('a request with a desk record says where the audit stands beside its title 
   assert.strictEqual(store.review, rec(1).url, 'the detail panel shows its record');
 });
 
+test('the action row is pinned to the bottom of the scrolling panel, flush with its edge and opaque over what scrolls under it', () => {
+  const css = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
+  const rule = css.match(/^\s*#review \.actions \{([^}]*)\}/m)?.[1];
+  assert.ok(rule, 'found the #review .actions rule');
+  assert.match(rule, /position: sticky;/);
+  assert.match(rule, /bottom: calc\(-1 \* var\(--space-4\)\);/, 'at the panel\'s edge: sticky measures from inside its padding');
+  assert.match(rule, /background: var\(--night\);/, 'opaque: the panel\'s --surface is 96% and lets the text under it show');
+  assert.match(rule, /margin: 0 calc\(-1 \* var\(--space-4\)\) calc\(-1 \* var\(--space-4\)\);/, 'out over the panel\'s padding (#review\'s --space-4)');
+  assert.match(css, /\.flyup:popover-open \{[^}]*overflow-y: auto;/, 'the panel is the scroller the row sticks in');
+});
+
 test('the status sits beside the title, which clips first, so the author line keeps its room', () => {
   const css = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
   assert.match(css, /#reviews \.top \{ display: flex;/);
