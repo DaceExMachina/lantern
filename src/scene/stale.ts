@@ -57,7 +57,7 @@ function makeGhost(o: Owner & { prs: StalePR[] }): Ghost {
 // wing's outline (pathOf's two curves from the root out and back) sampled into a fan from the root, which the wing
 // shapes are star-shaped about. The stale ghosts and focus mode's stepped-back moths (frame.ts stepBack) share it.
 export const WING_STEPS = 6, GHOST_TRIS = 2 * WING_STEPS - 1; // points along each curve, triangles per wing
-const STEPPED_MAX = 16; // focus mode's stepped-back moths, on top of the ghosts
+const STEPPED_MAX = 48; // focus mode's stepped-back moths and their agents, on top of the ghosts
 export const ghostWings = new Float32Array((GHOSTS_MAX + STEPPED_MAX) * 2 * GHOST_TRIS * 9);
 const rim = new Float32Array(2 * WING_STEPS * 2); // one wing's outline, reused
 // a wing's points, on a moth at x, y drawn `k` times its size (its wings sit 2 left of and 6 above its position)

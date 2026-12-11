@@ -1,7 +1,7 @@
 // The animation: one frame of the lantern, flame, moths, threads and fireflies.
 
 import { live } from './live';
-import { $, AMBIENT, byId, nth, CHAIN, CX, CY, FLAME_BASE, FLAME_STRETCH, HEAT_COLUMN, LANTERN_SPAN, PLUME, SINGE_REL, SMOKE, SMOKERS, SMOKE_REL, TRAIL, VIEW, WING_REACH, WING_SIDE, WING_UP, caster, cross, dot, facesFlame, flightFrame, lerp3, pathOf, ringPoint, ringPolar, roof, stretch, unit, wing3d } from './scene';
+import { $, AMBIENT, byId, nth, CHAIN, CX, CY, FLAME_BASE, FLAME_STRETCH, HEAT_COLUMN, LANTERN_SPAN, PLUME, SINGE_REL, SMOKE, SMOKERS, SMOKE_REL, TRAIL, VIEW, WING_REACH, WING_SIDE, WING_UP, caster, cross, dot, facesFlame, flightFrame, lerp3, pathOf, ringPoint, ringPolar, roof, SIZE, stretch, unit, wing3d } from './scene';
 import { devButton, devSlider, devToggle } from '../dev';
 import { COOL, FACET_TONES, GUST, HOP, LAG, MOTH_CALL, MOTH_IDLE, MOTH_SINGED, WARM, bakeCutouts, drawHang, fakeFlame, fakeLamp, flickerFollow, hash, mix, paperBounce, paperSoft, paperWind, perchAt, seeded, style, sway, tintFor, wobble } from './lanterns';
 import { el, hoverArea, quiet, sessionMoth, sessions } from './state';
@@ -687,7 +687,7 @@ export function scorchStep(m: Pick<Moth, 'key' | 'session' | 'size' | 'scorch'> 
 // ---- moths -------------------------------------------------------------------
 // Focus mode (live.focus, card.ts toggleFocus): every other session's moth steps back as a ghost moth (stale.ts), drifting by
 // its home and never landing, its fireflies and the lamp's review fireflies as wisps, none of them hoverable, so the focused
-// moth is the only one on the lantern. Agents stay as they are, circling their session's moth or its ghost. It eases in and
+// moth is the only one on the lantern. Agents step back with their session: the focused one's keep flying. It eases in and
 // out (focusOn) for the session it was last on (focusFor), so turning it off brings them back the way they went.
 let focusOn = 0, focusFor: string | null = null;
 function stepFocus(dt: number) {
@@ -705,15 +705,19 @@ devButton('Demo', 'focus mode', 'Focus mode on the next session moth in turn (of
 });
 // the focused session's own moth, or one of its side sessions
 const inFocus = (m: Moth, id: string) => m.parentId === undefined && (m.key === id || m.satellite === id);
-const awayOf = (m: Moth) => focusFor && m.parentId === undefined && !inFocus(m, focusFor) ? focusOn : 0;
-// A moth stepping back fades out of the SVG as its ghost fades in, drawn by the shader like the stale ghosts, ghost-sized,
+// a session moth, or an agent by its session's
+const awayOf = (m: Moth) => {
+  const own = m.parentId === undefined ? m : live.moths.get(m.parentId);
+  return focusFor && own && !inFocus(own, focusFor) ? focusOn : 0;
+};
+// A moth stepping back fades out of the SVG as its ghost fades in, drawn by the shader like the stale ghosts (a session's ghost-sized, an agent's smaller by as much),
 // at the moth's place and its wingbeat (a ghost's never asks for the full frame rate). True once it's all ghost.
 function stepBack(m: Moth, s: number, dt: number) {
   const away = m.away ?? 0, gone = away === 1;
   if (away) {
     m.rate ??= wingRate(m.key);
     if (gone) m.beat = (m.beat ?? m.phase) + 22.4 * m.rate * dt; // mothWings keeps it beating until then
-    ghostMoth(m.x, m.y, 1, m.beat ?? m.phase, 0.7 * Math.sin(s * 0.17 + m.phase), 0.14 * away);
+    ghostMoth(m.x, m.y, m.size / SIZE.session, m.beat ?? m.phase, 0.7 * Math.sin(s * 0.17 + m.phase), 0.14 * away);
   }
   put(m.g, 'visibility', gone ? 'hidden' : 'visible');
   if (m.parentId === undefined) { put(m.thread, 'visibility', gone ? 'hidden' : 'visible'); for (const g of m.gilt) put(g, 'visibility', gone ? 'hidden' : 'visible'); }
