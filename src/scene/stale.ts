@@ -9,7 +9,7 @@
 import { live } from './live';
 import { $, CX, CY, VIEW, WING_SIDE, WING_UP, flapWing, nth, post, roof, stretch } from './scene';
 import { GUST, hash, mix, seeded, style } from './lanterns';
-import { FIREFLY_BLOOM, addFlyLight, flyColour } from './fireflies';
+import { FIREFLY_BLOOM, WISP_SIZE, WISP_TINT, WISP_WASH, addFlyLight, flyColour } from './fireflies';
 import { put } from './frame';
 import { hoverZone, zones } from './card';
 import { sessionMoth } from './state';
@@ -19,7 +19,6 @@ import type { Drifter, Ghost, GhostTarget, Owner, Point, StalePR, StaleTarget, W
 const STALE_MAX = 50;
 export const wisps = new Map<string, Wisp>(); // url -> wisp
 let staleSeeded = false; // the first list is simply there; later arrivals fade in
-export const WISP_TINT = '#C9C0DC'; // what a stale PR's colour washes out toward
 
 function makeWisp(p: StalePR): Wisp {
   const rand = seeded(hash(p.url));
@@ -54,18 +53,34 @@ function makeGhost(o: Owner & { prs: StalePR[] }): Ghost {
   const card: GhostTarget = { ghost: m, zone: m.zone };
   return m;
 }
-// Each frame the ghosts leave their wings in ghostWings for the shader, as triangles (x, y, opacity per corner): each
+// Each frame the ghost moths leave their wings in ghostWings for the shader, as triangles (x, y, opacity per corner): each
 // wing's outline (pathOf's two curves from the root out and back) sampled into a fan from the root, which the wing
-// shapes are star-shaped about. `at` takes a point on the moth to the scene.
+// shapes are star-shaped about. The stale ghosts and focus mode's stepped-back moths (frame.ts stepBack) share it.
 export const WING_STEPS = 6, GHOST_TRIS = 2 * WING_STEPS - 1; // points along each curve, triangles per wing
-export const ghostWings = new Float32Array(GHOSTS_MAX * 2 * GHOST_TRIS * 9);
-function addGhostWing(pts: Point[], at: (p: Point) => Point, alpha: number) {
+const STEPPED_MAX = 48; // focus mode's stepped-back moths and their agents, on top of the ghosts
+export const ghostWings = new Float32Array((GHOSTS_MAX + STEPPED_MAX) * 2 * GHOST_TRIS * 9);
+const rim = new Float32Array(2 * WING_STEPS * 2); // one wing's outline, reused
+// a wing's points, on a moth at x, y drawn `k` times its size (its wings sit 2 left of and 6 above its position)
+function addGhostWing(pts: Point[], x: number, y: number, k: number, alpha: number) {
   const bez = (a: number, c: number, b: number, t: number) => (1 - t) * (1 - t) * a + 2 * (1 - t) * t * c + t * t * b;
-  const q = (a: Point, c: Point, b: Point, t: number) => at([bez(a[0], c[0], b[0], t), bez(a[1], c[1], b[1], t)]);
-  const rim: Point[] = [];
-  for (const [a, c, b] of [pts.slice(0, 3), pts.slice(2, 5)]) if (a && c && b) for (let i = 1; i <= WING_STEPS; i++) rim.push(q(a, c, b, i / WING_STEPS));
-  const root = at(nth(pts, 0));
-  for (let i = 0; i < GHOST_TRIS && live.ghostWingN < ghostWings.length / 3; i++, live.ghostWingN += 3) ghostWings.set([...root, alpha, ...nth(rim, i), alpha, ...nth(rim, i + 1), alpha], 3 * live.ghostWingN);
+  let n = 0;
+  for (let h = 0; h < 2; h++) {
+    const a = nth(pts, 2 * h), c = nth(pts, 2 * h + 1), b = nth(pts, 2 * h + 2);
+    for (let i = 1; i <= WING_STEPS; i++, n += 2) { rim[n] = x + (bez(a[0], c[0], b[0], i / WING_STEPS) - 2) * k; rim[n + 1] = y + (bez(a[1], c[1], b[1], i / WING_STEPS) - 6) * k; }
+  }
+  const [r0, r1] = nth(pts, 0), rx = x + (r0 - 2) * k, ry = y + (r1 - 6) * k;
+  for (let i = 0; i < GHOST_TRIS && live.ghostWingN < ghostWings.length / 3; i++, live.ghostWingN += 3) {
+    const o = 3 * live.ghostWingN;
+    ghostWings[o] = rx; ghostWings[o + 1] = ry; ghostWings[o + 2] = alpha;
+    ghostWings[o + 3] = rim[2 * i] ?? 0; ghostWings[o + 4] = rim[2 * i + 1] ?? 0; ghostWings[o + 5] = alpha;
+    ghostWings[o + 6] = rim[2 * i + 2] ?? 0; ghostWings[o + 7] = rim[2 * i + 3] ?? 0; ghostWings[o + 8] = alpha;
+  }
+}
+/** A ghost moth's wings at x, y, `k` times its size: a living moth's wingbeat at `beat` (radians, running on), turned by `roll`. */
+export function ghostMoth(x: number, y: number, k: number, beat: number, roll: number, alpha: number) {
+  const liftAt = (lag: number) => 80 * Math.PI / 180 * (0.7 * Math.sin(beat - lag) + 0.3), sweep = 0.4 * Math.cos(beat);
+  // both wings are the same flat colour, so the order they're drawn in doesn't show
+  addGhostWing(flapWing(WING_SIDE, liftAt(0.18), sweep, roll), x, y, k, alpha); addGhostWing(flapWing(WING_UP, liftAt(0), sweep, roll), x, y, k, alpha);
 }
 
 // Where the ghosts go: all around the lantern, in the gaps between the living moths. Each living moth (with its
@@ -153,16 +168,13 @@ export function drawStale(dt: number, s: number) {
       const ang = Math.atan2(m.y - CY, m.x - CX), far = Math.hypot(w, h) / 2 + 100, e = m.out * m.out;
       m.x += (CX + Math.cos(ang) * far - m.x) * e; m.y += (CY + Math.sin(ang) * far - m.y) * e;
     }
-    const beat = m.beat + now * 22.4 * m.rate;
-    const liftAt = (lag: number) => 80 * Math.PI / 180 * (0.7 * Math.sin(beat - lag) + 0.3), sweep = 0.4 * Math.cos(beat);
     const roll = 0.7 * Math.sin(now * 0.17 + m.ph); // drifting between seen from above and side-on, like the live ones
-    // both wings are the same flat colour, so the order they're drawn in doesn't show
-    const k = 1 - m.back * 0.3, at = ([x, y]: Point): Point => [m.x + (x - 2) * k, m.y + (y - 6) * k]; // the wings sit 2 left of and 6 above the moth's position
+    const k = 1 - m.back * 0.3;
     // a bookmark row pointing at it (spot.ts) brings it forward in a pale halo, its wings more solid; pointing elsewhere fades it
     const lit = stepLit(m, id, dt), halo = haloAt(lit), alpha = 0.14 * (1 - m.back * 0.5) * fadeAt(lit) + 0.3 * halo;
-    if (show && m.out < 1 && halo > 0.01) addFlyLight(...at([0, 0]), FIREFLY_BLOOM * 2.2, -halo, bloomColour(WISP_TINT)); // centred where its wings meet, as a moth's bloom
-    if (show && m.out < 1) { addGhostWing(flapWing(WING_SIDE, liftAt(0.18), sweep, roll), at, alpha); addGhostWing(flapWing(WING_UP, liftAt(0), sweep, roll), at, alpha); }
-    Object.assign(m.zone, { x: m.x, y: m.y, off: !show || m.out > 0 });
+    if (show && m.out < 1 && halo > 0.01) addFlyLight(m.x - 2 * k, m.y - 6 * k, FIREFLY_BLOOM * 2.2, -halo, bloomColour(WISP_TINT)); // centred where its wings meet, as a moth's bloom
+    if (show && m.out < 1) ghostMoth(m.x, m.y, k, m.beat + now * 22.4 * m.rate, roll, alpha);
+    Object.assign(m.zone, { x: m.x, y: m.y, off: !show || m.out > 0 || !!live.focus }); // focus mode leaves the focused moth the only thing to hover
   }
   for (const [url, d] of wisps) {
     const entry = want.get(url);
@@ -182,12 +194,12 @@ export function drawStale(dt: number, s: number) {
     x += GUST(now - 0.03 * d.ph) * 7; // drifting in the wind like the fireflies
     y -= (d.gone || 0) * 70;
     const fade = (1 - back * 0.5) * d.born * (1 - (d.gone || 0));
-    const pale = mix(flyColour(d.p.need), WISP_TINT, 0.55);
+    const pale = mix(flyColour(d.p.need), WISP_TINT, WISP_WASH);
     // a faint steady glow, and now and then a slow brightening
     const spark = Math.max(0, Math.sin(now * 6.283 / d.period + d.ph)) ** 8;
     const lit = 0.18 + 0.32 * Math.min(1, spark + (d.gone !== undefined ? 1 - d.gone : 0));
-    if (show) addFlyLight(x, y, 40, lit * fade * flyFadeAt(moth?.lit ?? 0), pale); // drawn as light by the background shader, like the fireflies; a third while a bookmark points elsewhere (spot.ts)
-    Object.assign(d.zone, { x, y, off: !show || d.gone !== undefined || !!moth?.out });
+    if (show) addFlyLight(x, y, WISP_SIZE, lit * fade * flyFadeAt(moth?.lit ?? 0), pale); // drawn as light by the background shader, like the fireflies; a third while a bookmark points elsewhere (spot.ts)
+    Object.assign(d.zone, { x, y, off: !show || d.gone !== undefined || !!moth?.out || !!live.focus });
   }
   // the overflow: everything past 50 as a faint cloud low on the right, with a count
   $('staleCloud', SVGGElement).style.display = show && clouded > 0 ? '' : 'none';

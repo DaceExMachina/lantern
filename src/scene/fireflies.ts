@@ -22,6 +22,19 @@ export const FLY_LIGHTS_MAX = 128, flyLights = new Float32Array(FLY_LIGHTS_MAX *
 // A negative `glow` is a haze without the hot centre (background.ts), for a glow made of many overlapping lights.
 /** Scales the brightness of every light added since index `from` (live.flyLightN before them) by `k`. */
 export function dimLights(from: number, k: number) { if (k !== 1) for (let i = from; i < live.flyLightN; i++) flyLights[7 * i + 3] = (flyLights[7 * i + 3] ?? 0) * k; }
+// A wisp (stale.ts) is a firefly stepped back: its colour washed WISP_WASH of the way to WISP_TINT, a smaller bloom (WISP_SIZE)
+// and about a third of the light.
+export const WISP_TINT = '#C9C0DC', WISP_WASH = 0.55, WISP_SIZE = 40;
+const WISP_RGB = hex(WISP_TINT).map(v => v / 255), WISP_GLOW = 0.3;
+/** Turns every light added since index `from` `k` of the way into a wisp (focus mode's stepped-back fireflies, frame.ts). */
+export function wispLights(from: number, k: number) {
+  if (k > 0) for (let i = from; i < live.flyLightN; i++) {
+    const o = 7 * i, wash = k * WISP_WASH;
+    flyLights[o + 2] = (flyLights[o + 2] ?? 0) * (1 - k) + WISP_SIZE * k;
+    flyLights[o + 3] = (flyLights[o + 3] ?? 0) * (1 - k * (1 - WISP_GLOW));
+    for (let c = 0; c < 3; c++) flyLights[o + 4 + c] = (flyLights[o + 4 + c] ?? 0) * (1 - wash) + (WISP_RGB[c] ?? 0) * wash;
+  }
+}
 export const addFlyLight = (x: number, y: number, r: number, glow: number, col: string) => { if (live.flyLightN < FLY_LIGHTS_MAX) flyLights.set([x, y, r, glow, ...hex(col).map(v => v / 255)], 7 * live.flyLightN++); };
 // Always lit, easing a bit brighter over a second or two and back, on each firefly's own slow, uneven rhythm (two waves
 // that never line up the same way twice); failing checks swell faster. 0 to 1, at `s` seconds.

@@ -11,7 +11,7 @@ import './scene/github'; // its dev toggle
 import { QUIET_FOREVER, quiet, quietEndLabel, sync } from './scene/state';
 import { fitView, fps, frame, frameDue } from './scene/frame';
 import { setLanternText, wakePages } from './scene/pages';
-import { clickZone, enterZone, expandCard, hideCard, zoneAt, zones } from './scene/card';
+import { clickZone, enterZone, expandCard, hideCard, toggleFocus, zoneAt, zones } from './scene/card';
 import { MIN } from './scene/stats';
 import { maybeRecap } from './scene/recap';
 import { flashBadge } from './scene/flash';
@@ -137,7 +137,12 @@ $('scene').addEventListener('dblclick', e => {
 addEventListener('click', e => {
   if ((live.expanded || isTouch(e)) && zoneFor(e)?.target !== live.hovered && !(e.target instanceof Element && e.target.closest('#card'))) hideCard();
 }, true);
-addEventListener('keydown', e => { if (e.key === 'Escape' && live.expanded) hideCard(); });
+// Escape puts away an expanded card first, then ends focus mode; an open menu or panel takes its own Escape.
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (live.expanded) hideCard();
+  else if (live.focus && !document.querySelector(':popover-open')) toggleFocus(live.focus);
+});
 $('scene').addEventListener('contextmenu', e => zoneFor(e)?.menu?.());
 // no browser or web view menu (Reload and friends) anywhere: a right-click that misses a moth does nothing
 addEventListener('contextmenu', e => e.preventDefault());

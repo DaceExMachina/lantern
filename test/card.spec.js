@@ -28,7 +28,7 @@ const mount = () => {
   app?.unmount();
   const pinia = createPinia();
   store = useLanternStore(pinia);
-  chrome.update = () => { store.sessions = sessions; store.hovered = live.hovered; store.expanded = live.expanded; store.now = Date.now(); };
+  chrome.update = () => { store.sessions = sessions; store.hovered = live.hovered; store.expanded = live.expanded; store.focused = live.focus; store.now = Date.now(); };
   app = createApp(SessionCard).use(pinia);
   app.mount($('card'));
 };
@@ -201,7 +201,7 @@ test('the status pill does what a right-click on the moth does (snooze, wake), a
   const pill = async o => find(await show(session(o)), 'chip')[0];
   const p = await pill({});
   assert.strictEqual(p.localName, 'button');
-  assert.deepStrictEqual([...(await show(session({}))).children[0].children].map(c => c.className), ['open', 'chip waiting', 'mark', 'pin'], 'beside the open button, not inside it, so its click can\'t reach it (then the bookmark and the pin)');
+  assert.deepStrictEqual([...(await show(session({}))).children[0].children].map(c => c.className), ['open', 'chip waiting', 'focus', 'mark', 'pin'], 'beside the open button, not inside it, so its click can\'t reach it (then focus, the bookmark and the pin)');
   p.click();
   assert.deepStrictEqual([calls, snoozes], [[], ['/snooze']], 'the snooze, and not the open');
   assert.deepStrictEqual([(await pill({})).title, (await pill({ snoozed: true })).title, (await pill({ snoozed: true, quiet: true })).title], ['Snooze', 'Wake', 'Snooze'], 'a snooze by quiet hours alone can still be snoozed');
@@ -516,6 +516,18 @@ test('the bookmark beside the pin bookmarks the session, saving its id, and a se
   (await mark()).click();
   assert.strictEqual(JSON.stringify(posts.at(-1)), JSON.stringify(['/settings', { bookmarks: [] }]));
   assert.strictEqual((await mark()).classList.contains('on'), false);
+});
+
+// focus mode (frame.ts): the card's focus button, left of the bookmark, turns it on for the session, pressed until a second click
+test('the focus button left of the bookmark turns focus mode on for the session, shows it pressed, and a second click turns it off', async () => {
+  const btn = async () => (await show(session({}))).querySelector('h3 .focus');
+  assert.strictEqual((await btn()).nextElementSibling?.className, 'mark', 'just left of the bookmark');
+  assert.deepStrictEqual([(await btn()).getAttribute('aria-pressed'), (await btn()).title], ['false', 'Focus: step the other moths back']);
+  (await btn()).click();
+  assert.strictEqual(live.focus, 's1');
+  assert.deepStrictEqual([(await btn()).getAttribute('aria-pressed'), (await btn()).classList.contains('on'), (await btn()).title], ['true', true, 'Stop focusing']);
+  (await btn()).click();
+  assert.deepStrictEqual([live.focus, (await btn()).getAttribute('aria-pressed')], [null, 'false']);
 });
 
 test('a long title shortens to one line with an ellipsis; the open arrow and the pin stay on its row', async () => {

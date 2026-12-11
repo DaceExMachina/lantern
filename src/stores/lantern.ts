@@ -19,6 +19,7 @@ export const useLanternStore = defineStore('lantern', () => {
   const sessions = shallowRef<Session[]>([]);
   const hovered = shallowRef<Hovered | null>(null);
   const expanded = ref(false); // whether a click expanded the card (card.ts expandCard)
+  const focused = ref<string | null>(null); // the session focus mode is on for (live.focus, card.ts toggleFocus)
   // the clock relative times count from, a second at a time
   const now = ref(Date.now());
   setInterval(() => { now.value = Date.now(); }, 1000);
@@ -93,5 +94,5 @@ export const useLanternStore = defineStore('lantern', () => {
     settings.value = { ...settings.value, reviewPriority: next };
     post('/settings', { reviewPriority: next });
   };
-  return { narrow, reviewPriority, setReviewPriority, sessions, hovered, expanded, pinned, pinnable, docked, setPins, togglePin, bookmarks, toggleBookmark, desk, deskShown, dismissReview, review, reviewLink, openReview, now, settings, reviews, stale, reviewsOpen, link, github, stats, statsFailed, usage, recap, nowPlaying, nowPlayingArt };
+  return { narrow, reviewPriority, setReviewPriority, sessions, hovered, expanded, focused, pinned, pinnable, docked, setPins, togglePin, bookmarks, toggleBookmark, desk, deskShown, dismissReview, review, reviewLink, openReview, now, settings, reviews, stale, reviewsOpen, link, github, stats, statsFailed, usage, recap, nowPlaying, nowPlayingArt };
 });
