@@ -75,3 +75,92 @@ test('a message naming an agent glows on its moths in focus mode, and plays noth
   assert.ok(m('api/scout').leaving, 'scout is on its way out');
   assert.deepStrictEqual(glow('api/scout', 'api'), [true, true], 'its report reaches the session as it goes');
 });
+
+// A scene of its own for the rules below: `raw` sessions, optional review requests round the lamp, and the wall clock stepped
+// with the frames (the lamp's review fireflies and the moths' landings run off it).
+const scene = async (raw, reviews = []) => {
+  layOut(); vi.resetModules();
+  let t = 0;
+  const wall = Date.parse('2026-12-10T12:00:00Z');
+  vi.spyOn(Date, 'now').mockImplementation(() => wall + t);
+  const [{ live }, state, frame, lanterns, card, messages, fireflies] = await Promise.all(['live', 'state', 'frame', 'lanterns', 'card', 'messages', 'fireflies'].map(f => import(`../src/scene/${f}.ts`)));
+  lanterns.applyStyle('barrel');
+  live.raw = raw; live.reviews = reviews;
+  state.sync();
+  const step = () => { frame.frame(t += 1000 / 60); return t; };
+  const play = seconds => { for (let i = 0; i < seconds * 60; i++) step(); return t; };
+  return { live, frame, card, messages, fireflies, step, play, m: k => live.moths.get(k) };
+};
+const pr = (n, need) => ({ url: `https://github.com/o/r/pull/${n}`, label: `#${n}`, title: null, need });
+
+test('in focus mode the lamp burns for the focused session alone, easing over and back', async () => {
+  const { frame, card, step, play } = await scene([{ id: 'api', state: 'working', subagents: [] }, { id: 'blog', state: 'waiting', waitingSince: Date.now(), subagents: [] }]);
+  play(4);
+  assert.ok(frame.cool > 0.95, `violet while blog waits: ${frame.cool}`);
+  card.toggleFocus('api');
+  step();
+  assert.ok(frame.cool > 0.9, `it eases rather than snapping: ${frame.cool}`);
+  play(4);
+  assert.ok(frame.cool < 0.05, `focused on the working api, it's warm: ${frame.cool}`);
+  card.toggleFocus('api');
+  play(4);
+  assert.ok(frame.cool > 0.95, `violet again once focus is off: ${frame.cool}`);
+});
+
+test('a message between an agent and the moth that started it runs along a strand between them, faded in and out', async () => {
+  const { card, messages, play, step, m } = await scene(RAW());
+  let t = play(4);
+  messages.sendMessage('api', 'api/lead', t);
+  play(4);
+  assert.strictEqual(m('api/lead').thread, undefined, 'outside focus mode no strand is made');
+  card.toggleFocus('api');
+  t = play(5);
+  // follows one message: the strand's opacity each frame, and where its gold pulse was
+  const follow = (from, to, k) => {
+    messages.sendMessage(from, to, t);
+    const seen = [];
+    for (let i = 0; i < 5 * 60; i++) { t = step(); const a = m(k); seen.push({ on: Number(a.thread?.getAttribute('stroke-opacity') ?? 0), shown: a.thread?.getAttribute('visibility'), gold: a.gold?.at }); }
+    return seen;
+  };
+  const lead = follow('api', 'api/lead', 'api/lead'), golds = lead.map(f => f.gold).filter(v => v !== undefined);
+  assert.ok(golds.length > 20 && golds[0] < 0.2 && golds.at(-1) > 0.8 && golds.every((v, i) => i === 0 || v > golds[i - 1]), 'the gold runs up lead\'s strand, from api to lead');
+  const peak = lead.findIndex(f => f.on > 0.95);
+  assert.ok(peak > 3 && lead.slice(0, peak).some(f => f.on > 0.2 && f.on < 0.8), 'the strand fades in rather than popping');
+  assert.ok(lead.at(-1).shown === 'hidden' && lead.some((f, i) => i > peak && f.on > 0.2 && f.on < 0.8), 'and fades back out after');
+  const helper = follow('api/helper', 'api/lead', 'api/helper'), down = helper.map(f => f.gold).filter(v => v !== undefined);
+  assert.ok(down.length > 20 && down[0] > 0.8 && down.at(-1) < 0.2, 'agent to agent: the gold runs down helper\'s strand to lead');
+});
+
+test('a landed moth\'s line to its fireflies fades out and in as focus mode sends it up and lets it land', async () => {
+  const { card, play, step, m } = await scene([{ id: 'api', state: 'working', subagents: [] }, { id: 'blog', state: 'waiting', waitingSince: Date.now(), subagents: [], github: [pr(2, 'failing')] }]);
+  play(8);
+  const line = () => Number(m('blog').flyLine.getAttribute('opacity'));
+  assert.ok(Math.abs(line() - 0.2) < 0.01, `blog has landed and its line shows: ${line()}`);
+  card.toggleFocus('api');
+  const out = []; for (let i = 0; i < 60; i++) { step(); out.push(line()); }
+  assert.ok(out.some(v => v > 0.04 && v < 0.16), `it fades out rather than popping: ${out.slice(0, 12).map(v => v.toFixed(2))}`);
+  assert.ok(out.at(-1) < 0.005, `and is gone: ${out.at(-1)}`);
+  card.toggleFocus('api');
+  play(6);
+  assert.ok(Math.abs(line() - 0.2) < 0.01, `back when blog lands again: ${line()}`);
+});
+
+test('in focus mode the review fireflies round the lamp circle at a fifth of their speed, easing so none jumps', async () => {
+  const { live, card, fireflies, play, step } = await scene([{ id: 'api', state: 'working', subagents: [] }], [pr(7, 'ready'), pr(8, 'draft')]);
+  play(4);
+  const clock = () => Date.now() / 1000 - fireflies.lampVary.behind;
+  const rate = () => { const c = clock(); play(1); return clock() - c; };
+  assert.ok(Math.abs(rate() - 1) < 0.01, 'their clock keeps the wall clock\'s time');
+  // the largest step any review firefly takes in a frame, over `frames` frames
+  const steps = frames => { let most = 0; for (let i = 0; i < frames; i++) { const was = [...fireflies.lanternFlies.values()].map(f => [f.x, f.y]); step(); [...fireflies.lanternFlies.values()].forEach((f, k) => { most = Math.max(most, Math.hypot(f.x - was[k][0], f.y - was[k][1])); }); } return most; };
+  const calm = steps(60);
+  card.toggleFocus('api');
+  assert.ok(steps(60) <= calm * 1.2, 'turning focus on moves none further in a frame than it already went');
+  play(2);
+  assert.ok(Math.abs(rate() - 0.2) < 0.01, `in focus mode they circle at a fifth of the pace: ${rate()}`);
+  card.toggleFocus('api');
+  assert.ok(steps(60) <= calm * 1.2, 'nor does turning it off');
+  play(2);
+  assert.ok(Math.abs(rate() - 1) < 0.01, 'and they\'re back at their own speeds');
+  assert.strictEqual(live.focus, null);
+});

@@ -69,11 +69,15 @@ export function offBoard(reviews: Review[], sessions: Session[], stale: StalePR[
 // How much each lamp firefly differs from the next. Each has five draws seeded by its URL (Firefly.u); these set what they
 // become, live: its own speed between the two (rad/s), and how far `spread` takes its orbit's distance, squash, lean and
 // out-and-back breathing. The moths' swarms don't vary (swarm's `vary` is left out).
-export interface Vary { spread: number; speed: Point }
+// `pace` is how fast they circle, 1 their own speeds (focus mode eases it down, frame.ts), and `behind` how many seconds of
+// circling a slower pace has cost them, so their clock is the wall clock less that: at pace 1 every window has them in the
+// same place, and a change of pace never makes one jump. `at` is the wall clock (seconds) the swarm last ran at.
+export interface Vary { spread: number; speed: Point; pace: number; behind: number; at?: number }
 export const lampVary: Vary = {
   spread: devSlider('Fireflies', 'lampspread', 'lamp spread', 0, 1.5, 0.05, 1.5, 'How differently the review fireflies around the lamp fly (orbit distance, squash, lean, how far they loop out and back) in a wide window; narrower ones scale it down to 40% (0 is all alike)', v => { lampVary.spread = v; }),
   speed: [devSlider('Fireflies', 'lampslow', 'lamp slowest', 0.05, 1.5, 0.05, 0.05, 'The lazy end of the review fireflies\' speeds, in radians a second', v => { lampVary.speed[0] = v; }),
     devSlider('Fireflies', 'lampfast', 'lamp fastest', 0.05, 1.5, 0.05, 0.65, 'The quick end of the review fireflies\' speeds, in radians a second', v => { lampVary.speed[1] = v; })],
+  pace: 1, behind: 0,
 };
 // How a firefly comes and goes. Everything runs off the wall clock from when the server saw the change (a PR's `seen`
 // and `since`, in ms), along a path seeded by its URL, so every window plays it at the same moment the same way:
@@ -143,6 +147,8 @@ export function loopStart(d: Point) {
 // Its circling, wobble, wind and swell run off the wall clock too, so every window has each firefly in the same spot.
 export function swarm(flies: Map<string, Firefly>, want: Map<string, FlyState>, [cx, cy]: Point, [rMin, rMax]: Point, dt: number, now = Date.now(), vary?: Vary) {
   const s = now / 1000;
+  if (vary) { vary.behind += (s - (vary.at ?? s)) * (1 - vary.pace); vary.at = s; }
+  const clock = s - (vary?.behind ?? 0);
   if (flyTry.size) { want = new Map(want); for (const [url, t] of flyTry) if (t.flies === flies) want.set(url, { ...want.get(url), ...t }); }
   for (const [url, p] of want) if (!flies.has(url) && !LEAVING.has(p.need)) {
     const rand = seeded(hash(url)); // the same firefly path in every window
@@ -158,7 +164,8 @@ export function swarm(flies: Map<string, Firefly>, want: Map<string, FlyState>, 
       // merged goes out the side away from its moth (a swarm in the middle, the lantern's, picks a side by its URL)
       const side = cx < CX - 20 ? 1 : cx > CX + 20 ? -1 : f.side, h = Math.hypot(1, f.tilt);
       const [ex, ey] = nearestEdge(cx, cy), d: Point = kind === 'merged' ? [side / h, f.tilt / h] : [ex, ey];
-      f.leave = { kind, at: kind === 'gone' ? now : p?.since || now, d, start: kind === 'merged' ? loopStart(d) : 0 };
+      const at = kind === 'gone' ? now : p?.since || now;
+      f.leave = { kind, at, d, start: kind === 'merged' ? loopStart(d) : 0, clock: clock - (now - at) / 1000 };
     }
     const t = f.leave ? (now - f.leave.at) / 1000 : 0, gone = f.leave?.kind === 'gone';
     if (gone && t >= 2.5) { flies.delete(url); continue; }
@@ -174,7 +181,7 @@ export function swarm(flies: Map<string, Firefly>, want: Map<string, FlyState>, 
       lean = (u3 * 2 - 1) * 0.6 * sp;
       breath = 1 + 0.2 * sp * u4 * Math.sin(s * (0.15 + 0.3 * u2) + f.ph);
     }
-    const a = f.a + w * Math.min(s, f.leave ? f.leave.at / 1000 : s); // a leaving one stops circling where it was
+    const a = f.a + w * (f.leave ? f.leave.clock : clock); // a leaving one stops circling where it was
     // the one a landed moth's thread is tied to (f.near) eases in to a small orbit near the cluster's middle, still moving
     f.k += ((f.near ? 0.2 : 1) - f.k) * Math.min(1, dt * 1.5);
     const r = (base * breath + (gone ? 70 * t : 0)) * f.k;

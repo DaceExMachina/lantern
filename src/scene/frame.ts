@@ -176,8 +176,13 @@ export function frame(t: number) {
   fitView(); // the scene's size, should it have changed (above)
   const elapsed = Math.max(0, (t - last) / 1000), dt = Math.min(0.05, elapsed); last = t; // never negative: a first timestamp before `last` would run the physics backwards
   const s = t / 1000;
-  const working = sessions.filter(x => x.state === 'working' || x.state === 'paused').length; // agents still busy count too
-  const calling = fakeLamp === 'live' ? sessions.some(x => x.state === 'waiting' && !x.snoozed) : fakeLamp === 'violet'; // fakeLamp: lanterns.ts
+  // the sessions it burns for: in focus mode only the focused one, so the flame eases over to its state and back after
+  let working = 0, waiting = false;
+  for (const x of sessions) if (!live.focus || x.id === live.focus) {
+    if (x.state === 'working' || x.state === 'paused') working++; // agents still busy count too
+    if (x.state === 'waiting' && !x.snoozed) waiting = true;
+  }
+  const calling = fakeLamp === 'live' ? waiting : fakeLamp === 'violet'; // fakeLamp: lanterns.ts
   level = fakeFlame ?? level + (Math.min(working, 5) / 5 - level) * dt * 1.5; // 5+ working is "fully lit"; fakeFlame: lanterns.ts, ?flame=
   cool += ((calling ? 1 : 0) - cool) * dt * 2;
   // the flame's size (ember-small when idle) and its slow violet pulse (its flicker comes from its own height, stepFlame) while someone needs me
@@ -195,6 +200,7 @@ export function frame(t: number) {
   drawHeat(s, flame);
   if (style.shine && !AMBIENT) drawLeaves(s); // the second screen hides the lantern, as drawShine does
   stepFocus(dt);
+  lampVary.pace = 1 - (1 - FOCUS_PACE) * focusOn; // the review fireflies round the lamp slow right down in focus mode
   if (!AMBIENT) { const n = live.flyLightN; swarm(lanternFlies, new Map(offBoard(live.reviewsOn ? live.reviews : [], live.raw, live.staleOn ? live.stalePRs : []).map(r => [r.url, r])), lightAt(), [125, 170], dt, Date.now(), lampVary); dimLights(n, flyFadeAt(0)); wispLights(n, focusOn); reviewZones(); } // a third while a bookmark's hovered (spot.ts), wisps in focus mode
   stepMessages(t); // where messages' gold pulses are, for the moths and threads below
   for (const [k, m] of live.moths) {
@@ -699,6 +705,7 @@ function stepFocus(dt: number) {
   if (!focusOn) focusFor = null;
   if (!focusPlanned()) planFocus();
 }
+const FOCUS_PACE = 0.2; // how fast the review fireflies round the lamp circle in focus mode, as a share of their own speeds
 // an agent's size: in focus mode one its session started itself grows to a supervisor's, as it joins the ring
 const agentSize = (m: AgentMoth) => m.parentId === focusFor && !m.by ? m.base + Math.max(0, SIZE.supervisor - m.base) * focusOn : m.base;
 // the dev panel's way in without a card: each press focuses the next session's moth, and off after the last
@@ -873,9 +880,8 @@ export function mothTarget(k: string, m: Moth, dt: number, s: number): Aim | nul
 
 export function dropMoth(k: string, m: Moth) {
   m.g.remove(); m.zz?.forEach(t => t.remove());
-  if (m.parentId === undefined) {
-    m.thread?.remove(); m.gilt?.forEach(g => g.remove()); m.giltGrads?.forEach(g => g.remove()); zones.delete(m.zone); if (m.flyZone) zones.delete(m.flyZone); m.grad?.remove(); m.flyGrad?.remove(); m.flyLine?.remove();
-  }
+  m.thread?.remove(); m.gilt?.forEach(g => g.remove()); m.giltGrads?.forEach(g => g.remove()); m.grad?.remove();
+  if (m.parentId === undefined) { zones.delete(m.zone); if (m.flyZone) zones.delete(m.flyZone); m.flyGrad?.remove(); m.flyLine?.remove(); }
   live.moths.delete(k);
   if (live.hovered === m) hideCard();
 }
@@ -903,7 +909,10 @@ export function mothFireflies(m: SessionMoth, dt: number, s: number) {
   const tie = [...flies.values()].find(f => !f.leave); // the oldest firefly: it eases in to the swarm's middle, where the line starts (f.near)
   const tied = !!m.wasLanded && !!tie;
   for (const f of flies.values()) f.near = tied && f === tie;
-  if (tied && m.perch) {
+  // it fades in and out over about half a second, as moths step back in focus mode, so a moth landing or taking off (all
+  // of them at once as focus mode turns on or off) doesn't pop it; while fading out it keeps following the moth
+  const on = m.tieOn = (m.tieOn ?? 0) + ((tied ? 1 : 0) - (m.tieOn ?? 0)) * Math.min(1, dt * 5);
+  if (on > 0.005 && m.perch) {
     // it ends level with the wings' joint (2,6 from the moth's position), but on the line to the perch, so a hop or the
     // flight in doesn't swing it over a neighbour's
     const [hx, hy] = home, [px, py] = rot(m.perch[0], m.perch[1]), ax = px - hx, ay = py - hy;
@@ -912,7 +921,7 @@ export function mothFireflies(m: SessionMoth, dt: number, s: number) {
     if (m.flyGrad) { put(m.flyGrad, 'x1', hx.toFixed(1)); put(m.flyGrad, 'y1', hy.toFixed(1)); put(m.flyGrad, 'x2', jx.toFixed(1)); put(m.flyGrad, 'y2', jy.toFixed(1)); }
     put(m.flyLine, 'd', bowed(hx, hy, jx, jy, m, s, threadBow));
   }
-  put(m.flyLine, 'opacity', tied ? 0.2 : 0);
+  put(m.flyLine, 'opacity', on > 0.005 ? (0.2 * on).toFixed(3) : 0);
 }
 
 // Each firefly circling the lantern for a review request has a hover area on it, showing the PR's card; a double click opens the PR.
@@ -1131,7 +1140,7 @@ export const bowed = (ax: number, ay: number, bx: number, by: number, m: { bowK?
 };
 // Each session moth's thread (threadEnds). Satellites fly untethered.
 function mothThread(m: Moth, dt: number, s: number) {
-  if (m.parentId !== undefined) return; // agents fly untethered
+  if (m.parentId !== undefined) return agentStrand(m, dt, s);
   const orbit = m.satellite ? live.moths.get(m.satellite) : undefined;
   if (m.thread) m.thread.style.display = orbit && !orbit.leaving ? 'none' : '';
   if (!m.thread || orbit && !orbit.leaving || !m.perch) return;
@@ -1162,15 +1171,39 @@ function mothThread(m: Moth, dt: number, s: number) {
     lit = mix(base, pal('core'), glow);
     if (m.pulse.at >= 1) m.pulse = null;
   }
-  // A message's gold pulse (messages.ts) takes the band while it runs, heading along the thread with a tail behind it, and
-  // its dashes swell there: three copies of the thread, each a step thicker, dashed and marching in step with it, show only
-  // over a stretch round the pulse that narrows toward its head, so the dashes thicken in steps to the head and taper off
-  // behind. A faint halo of light hugs that stretch, drawn by the background shader.
-  const gold = m.gold, d = m.thread.getAttribute('d') ?? '';
+  drawThread(m, m.thread, m.gilt, ax, ay, bx, by, s, at, lit, glow, base);
+}
+// An agent's strand to the moth that started it (its session's, or in focus mode the agent's that started it), shown only
+// while a message runs along it (messages.ts sets strandWant): it fades in over about half a second, as moths step back in
+// focus mode, and out again after. Made the first time it's needed, and kept, hidden, from then on.
+function agentStrand(m: AgentMoth, dt: number, s: number) {
+  const on = m.strand = (m.strand ?? 0) + ((m.strandWant ? 1 : 0) - (m.strand ?? 0)) * Math.min(1, dt * 5);
+  if (!m.thread || !m.gilt) {
+    if (on < 0.01) return;
+    m.thread = el('path'); m.gilt = [el('path'), el('path'), el('path')];
+    $('threads', SVGGElement).append(m.thread, ...m.gilt);
+  }
+  const shown = on >= 0.01, host = (m.by ? live.moths.get(m.by) : undefined) ?? live.moths.get(m.parentId);
+  put(m.thread, 'visibility', shown && host ? 'visible' : 'hidden');
+  if (!shown || !host) { for (const g of m.gilt) put(g, 'd', ''); return; }
+  // from wing joint to wing joint (2,6 from each moth's position)
+  const ax = host.x - 2 * host.size, ay = host.y - 6 * host.size, bx = m.x - 2 * m.size, by = m.y - 6 * m.size;
+  put(m.thread, 'stroke-opacity', on.toFixed(2));
+  put(m.thread, 'd', bowed(ax, ay, bx, by, m, s, threadBow));
+  const base = mix(pal('thread'), COOL.thread, m.cool);
+  drawThread(m, m.thread, m.gilt, ax, ay, bx, by, s, -1, base, 0, base);
+}
+// A thread's gradient from its far end (a) to its moth (b), see-through at both ends, with a passing band of light: a tool
+// call's pulse (`at`, `lit`, `glow`) or, while it runs, a message's gold pulse (messages.ts), which takes the band, heading
+// along the thread with a tail behind it, and swells its dashes there: three copies of the thread, each a step thicker,
+// dashed and marching in step with it, show only over a stretch round the pulse that narrows toward its head, so the dashes
+// thicken in steps to the head and taper off behind. A faint halo of light hugs that stretch, drawn by the background shader.
+function drawThread(m: Moth, thread: SVGPathElement, gilt: SVGPathElement[], ax: number, ay: number, bx: number, by: number, s: number, at: number, lit: string, glow: number, base: string) {
+  const gold = m.gold, d = thread.getAttribute('d') ?? '';
   if (gold) {
     at = gold.at; lit = GOLD; glow = 1;
     if (!m.giltGrads) {
-      m.giltGrads = m.gilt.map(g => {
+      m.giltGrads = gilt.map(g => {
         const grad = el('linearGradient', { id: `thread-${++pulseIds}`, gradientUnits: 'userSpaceOnUse' });
         for (let i = 0; i < 4; i++) grad.append(el('stop', { 'stop-color': GOLD }));
         $('threads', SVGGElement).append(grad);
@@ -1179,7 +1212,7 @@ function mothThread(m: Moth, dt: number, s: number) {
       });
     }
     m.giltGrads.forEach((grad, k) => {
-      const g = nth(m.gilt, k), f = 1 - k / 3, back = at - gold.dir * SWELL_TAIL * f, ahead = at + gold.dir * SWELL_HEAD * f;
+      const g = nth(gilt, k), f = 1 - k / 3, back = at - gold.dir * SWELL_TAIL * f, ahead = at + gold.dir * SWELL_HEAD * f;
       const lo = Math.min(back, ahead), hi = Math.max(back, ahead), edge = 0.03;
       put(g, 'd', d); put(g, 'stroke-width', (1.5 + goldLook.width * (k + 1) / 3).toFixed(2));
       put(grad, 'x1', ax.toFixed(1)); put(grad, 'y1', ay.toFixed(1)); put(grad, 'x2', bx.toFixed(1)); put(grad, 'y2', by.toFixed(1));
@@ -1194,12 +1227,12 @@ function mothThread(m: Moth, dt: number, s: number) {
       const q = Math.min(1, Math.max(0, at - gold.dir * (SWELL_TAIL * (1 - j / 10) - SWELL_HEAD * j / 10))), u = 1 - q;
       addFlyLight(u * u * ax + 2 * u * q * cx + q * q * bx, u * u * ay + 2 * u * q * cy + q * q * by, FIREFLY_BLOOM * 0.6, -goldLook.aura * 0.3 * Math.min(1, j / 3, (10 - j) / 2 + 0.5), GOLD);
     }
-  } else for (const g of m.gilt) put(g, 'd', '');
+  } else for (const g of gilt) put(g, 'd', '');
   if (!m.grad) {
     m.grad = el('linearGradient', { id: `thread-${++pulseIds}`, gradientUnits: 'userSpaceOnUse' });
     for (let i = 0; i <= 16; i++) m.grad.append(el('stop', { offset: i / 16 }));
     $('threads', SVGGElement).append(m.grad);
-    put(m.thread, 'stroke', `url(#${m.grad.id})`);
+    put(thread, 'stroke', `url(#${m.grad.id})`);
   }
   put(m.grad, 'x1', ax.toFixed(1)); put(m.grad, 'y1', ay.toFixed(1)); put(m.grad, 'x2', bx.toFixed(1)); put(m.grad, 'y2', by.toFixed(1));
   [...m.grad.children].forEach((st, i) => {
