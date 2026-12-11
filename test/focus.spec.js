@@ -1,6 +1,6 @@
 // Focus mode (src/scene/frame.ts, card.ts toggleFocus): the focused session's moth is the only one on the lantern. Every other
 // session's moth steps back as a ghost moth (drawn by the shader, like the stale ghosts), off the lamp and not hoverable, its
-// fireflies and the lamp's review fireflies as wisps, its agents as smaller ghosts; the focused one's side sessions and agents stay. Pressing
+// fireflies, agents and the lamp's review fireflies with it; the focused one's side sessions and agents stay as they are. Pressing
 // it again, or the session ending, brings everyone back. (Escape is wiring.ts's, in main.spec.js.)
 import assert from 'node:assert';
 import { afterEach, test, vi } from 'vitest';
@@ -52,14 +52,14 @@ test('focus mode leaves the focused moth the only one on the lantern, steps ever
   play(3);
   assert.strictEqual(moth(live, 'api').wasLanded, true, 'the focused one stays on the lamp');
   assert.strictEqual(moth(live, 'blog').wasLanded, false, 'the other takes off');
-  assert.deepStrictEqual(['api', 'side', 'api/a1', 'blog/b1', 'blog'].map(k => shown(live, k)), [true, true, true, false, false], 'only the other session\'s moth and its agent leave the SVG: not the focused one, its side session or its agent');
+  assert.deepStrictEqual(['api', 'side', 'api/a1', 'blog', 'blog/b1'].map(k => shown(live, k)), [true, true, true, false, false], 'the other session\'s moth and its agent leave the SVG: not the focused one, its side session or its agent');
   assert.strictEqual(moth(live, 'blog').thread.getAttribute('visibility'), 'hidden', 'its thread with it');
-  assert.strictEqual(oneFrame().corners, 2 * 3 * 2 * GHOST_TRIS, 'they\'re ghost moths, it and its agent: two wings\' worth of corners each for the shader');
+  assert.strictEqual(oneFrame().corners, 2 * 3 * 2 * GHOST_TRIS, 'they\'re ghost moths: two wings\' worth of corners each for the shader');
   assert.strictEqual(moth(live, 'blog').zone.off, true, 'and not hoverable');
   assert.strictEqual(moth(live, 'api').zone.off, false, 'the focused one is');
   card.toggleFocus('api');
   play(4);
-  assert.deepStrictEqual([shown(live, 'blog'), moth(live, 'blog').zone.off, oneFrame().corners], [true, false, 0], 'pressed again, it comes back');
+  assert.deepStrictEqual([shown(live, 'blog'), shown(live, 'blog/b1'), moth(live, 'blog').zone.off, oneFrame().corners], [true, true, false, 0], 'pressed again, they come back');
   assert.strictEqual(moth(live, 'blog').wasLanded, true, 'and lands again');
 });
 
