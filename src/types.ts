@@ -296,8 +296,9 @@ export interface SessionMoth extends MothBase {
   giltGrads?: SVGLinearGradientElement[]; // the gold pulse's stretch on each of the `gilt` copies of its thread (frame.ts mothThread)
   gold?: { at: number; dir: 1 | -1 } | null; // a message's gold pulse on its thread: where, from the lantern (0) to the moth (1), and which way (messages.ts)
 }
-/** An agent's moth, orbiting its session's. */
-export interface AgentMoth extends MothBase { parentId: string; a: number; r: number; speed: number }
+/** An agent's moth, orbiting its session's. In focus mode (state.ts planFocus) one its session started itself has a `home`
+ * on the ring instead, at least supervisor size, and one an agent started (`by`, that agent's moth key) orbits that moth. */
+export interface AgentMoth extends MothBase { parentId: string; a: number; r: number; speed: number; base: number; by?: string | undefined; home?: Point | undefined }
 export type Moth = SessionMoth | AgentMoth;
 
 /** Which of a session moth's hover areas its card sits beside: the moth, or the fireflies it left back home. */

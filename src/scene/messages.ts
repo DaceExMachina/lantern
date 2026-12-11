@@ -1,15 +1,16 @@
-// Messages between sessions: when one session sends another a message (SendMessage, which the server passes on as
-// `event: message`), a gold pulse carries it. The sender's moth glows softly gold, a gold pulse runs down its thread to the
-// lantern, then up the receiver's thread to its moth, which glows in turn. A moth sitting on the lantern has no
-// thread out, so that leg is skipped: the pulse just reaches the lantern, or leaves from it.
+// Messages between sessions, and in focus mode between a session and its agents: when one sends another a message
+// (SendMessage, or an agent's report reaching whoever started it, which the server passes on as `event: message`), a gold
+// pulse carries it. The sender's moth glows softly gold, a gold pulse runs down its thread to the lantern, then up the
+// receiver's thread to its moth, which glows in turn. A moth sitting on the lantern, or an agent's, has no thread out, so
+// that leg is skipped: the pulse just reaches the lantern, or leaves from it, or only the glows play.
 // This only says, each frame, where the gold is: frame.ts draws it: the thread's dashes swelling gold where the pulse is, with a faint
 // halo of light (mothThread), and a touch of gold on the moths' wings in a soft warm halo (mothColour).
 
 import { live } from './live';
 import { WARM } from './lanterns';
-import { quiet, sessionMoth } from './state';
+import { quiet } from './state';
 import { devButton, devSlider } from '../dev';
-import type { SessionMoth } from '../types';
+import type { Moth, SessionMoth } from '../types';
 
 export const GOLD = WARM.mid; // the lantern's warm gold, #FFC266 (--accent-warm in the chrome)
 // The dev panel's knobs: how much the thread's dashes swell under the gold pulse, how bright its halo and the moths' are, and
@@ -23,36 +24,44 @@ export const goldLook = {
 };
 // seconds at speed 1: each moth's glow, and each leg along a thread
 export const SHINE = 0.7, LEG = 1;
-/** A message on its way: the sessions' ids, and when it set off (a frame time, ms). */
-interface Flight { from: string; to: string; at: number }
+/** A message on its way: its moths' keys (a session's id, or "<session>/<agent>" for one of its agents), the session when
+ * one end is an agent (`of`), when it set off (a frame time, ms), and its leg down the sender's thread, once it's begun. */
+interface Flight { from: string; to: string; of: string | null; at: number; down?: number }
 export const flights: Flight[] = [];
-export const sendMessage = (from: string, to: string, at = performance.now()) => { flights.push({ from, to, at }); };
+export const sendMessage = (from: string, to: string, at = performance.now()) => {
+  const of = from.includes('/') || to.includes('/') ? from.split('/')[0] ?? null : null;
+  flights.push({ from, to, of, at });
+};
 
-// A moth that can take part: there, not flying off, and not asleep on the lantern.
-const awake = (m: SessionMoth | undefined) => m && !m.leaving && !(m.wasLanded && m.session?.snoozed) ? m : undefined;
-// whether its thread reaches out to it: one landed on the lantern or circling another moth has none
-const threaded = (m: SessionMoth) => !m.wasLanded && !m.satellite;
+// A moth that can take part: there, not flying off, and not asleep on the lantern. An agent flying off still can: its
+// report reaches whoever started it as it goes.
+const awake = (m: Moth | undefined) => m && (!m.leaving || m.parentId !== undefined) && !(m.wasLanded && m.session?.snoozed) ? m : undefined;
+// its thread, when that reaches out to it: one landed on the lantern, circling another moth, or an agent's has none
+const threaded = (m: Moth) => m.parentId === undefined && !m.wasLanded && !m.satellite ? m : undefined;
 const rise = (u: number) => u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); // 0 to 1 and back over a glow
 
 /** Where every message's gold is at frame time `t` (ms), on the moths (`shine`) and their threads (`gold`). A message
- * whose moths go, fly off or fall asleep ends there, and so does every one in quiet hours. */
+ * whose moths go, fly off or fall asleep ends there, and so does every one in quiet hours. One with an agent at either end
+ * plays only while focus mode is on for its session, where its agents fly as moths of their own (state.ts planFocus). */
 export function stepMessages(t: number) {
-  for (const m of live.moths.values()) if (m.parentId === undefined) { m.shine = 0; m.gold = null; }
+  for (const m of live.moths.values()) { m.shine = 0; if (m.parentId === undefined) m.gold = null; }
   for (let i = flights.length - 1; i >= 0; i--) {
-    const f = flights[i], a = f && awake(sessionMoth(f.from)), b = f && awake(sessionMoth(f.to));
-    if (!f || !a || !b || quiet()) { flights.splice(i, 1); continue; }
+    const f = flights[i];
+    if (!f) continue;
+    const a = awake(live.moths.get(f.from)), b = awake(live.moths.get(f.to)), ta = a && threaded(a), tb = b && threaded(b);
     // the timeline, in seconds: the sender's glow, the leg down its thread (from halfway through the glow), the leg up the
     // receiver's, then the receiver's glow (starting a little before the pulse gets there)
-    const s = (t - f.at) / 1000 * goldLook.speed, down = threaded(a) ? LEG : 0, up = threaded(b) ? LEG : 0;
+    const s = (t - f.at) / 1000 * goldLook.speed, down = f.down ??= ta ? LEG : 0, up = tb ? LEG : 0;
     const downAt = SHINE / 2, upAt = downAt + down, shineAt = Math.max(0, upAt + up - 0.15);
-    if (s > shineAt + SHINE) { flights.splice(i, 1); continue; }
+    // the sender need only last its own part: an agent flying off as it reports can be gone before its session glows
+    if (!b || !a && s < upAt || quiet() || f.of !== null && f.of !== live.focus || s > shineAt + SHINE) { flights.splice(i, 1); continue; }
     if (s < 0) continue;
     live.brisk = true; // it moves fast (frame.ts frameDue)
-    a.shine = Math.max(a.shine ?? 0, rise(s / SHINE));
+    if (a) a.shine = Math.max(a.shine ?? 0, rise(s / SHINE));
     b.shine = Math.max(b.shine ?? 0, rise((s - shineAt) / SHINE));
     // along a thread `at` runs from the lantern (0) to the moth (1): down the sender's, then up the receiver's
-    if (down && s >= downAt && s < upAt) a.gold = { at: 1 - (s - downAt) / down, dir: -1 };
-    if (up && s >= upAt && s < upAt + up) b.gold = { at: (s - upAt) / up, dir: 1 };
+    if (ta && s >= downAt && s < upAt) ta.gold = { at: 1 - (s - downAt) / down, dir: -1 };
+    if (tb && s >= upAt && s < upAt + up) tb.gold = { at: (s - upAt) / up, dir: 1 };
   }
 }
 

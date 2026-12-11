@@ -1,18 +1,18 @@
 // The animation: one frame of the lantern, flame, moths, threads and fireflies.
 
 import { live } from './live';
-import { $, AMBIENT, byId, nth, CHAIN, CX, CY, FLAME_BASE, FLAME_STRETCH, HEAT_COLUMN, LANTERN_SPAN, PLUME, SINGE_REL, SMOKE, SMOKERS, SMOKE_REL, TRAIL, VIEW, WING_REACH, WING_SIDE, WING_UP, caster, cross, dot, facesFlame, flightFrame, lerp3, pathOf, ringPoint, ringPolar, roof, stretch, unit, wing3d } from './scene';
+import { $, AMBIENT, byId, nth, CHAIN, CX, CY, FLAME_BASE, FLAME_STRETCH, HEAT_COLUMN, LANTERN_SPAN, PLUME, SINGE_REL, SIZE, SMOKE, SMOKERS, SMOKE_REL, TRAIL, VIEW, WING_REACH, WING_SIDE, WING_UP, caster, cross, dot, facesFlame, flightFrame, lerp3, pathOf, ringPoint, ringPolar, roof, stretch, unit, wing3d } from './scene';
 import { devButton, devSlider, devToggle } from '../dev';
 import { COOL, FACET_TONES, GUST, HOP, LAG, MOTH_CALL, MOTH_IDLE, MOTH_SINGED, WARM, bakeCutouts, drawHang, fakeFlame, fakeLamp, flickerFollow, hash, mix, paperBounce, paperSoft, paperWind, perchAt, seeded, style, sway, tintFor, wobble } from './lanterns';
-import { el, hoverArea, quiet, sessionMoth, sessions } from './state';
+import { demo, el, focusPlanned, hoverArea, planFocus, quiet, sessionMoth, sessions, sync } from './state';
 import { DUST_DEBUG, REMOTE, bgScale, drawBackground, dust, dustData, farDust, remoteLight } from './background';
 import { FIREFLY_BLOOM, FLY, addFlyLight, byUrgency, dimLights, lampVary, lanternFlies, offBoard, swarm, wispLights } from './fireflies';
-import { GOLD, goldLook, stepMessages } from './messages';
+import { GOLD, goldLook, sendMessage, stepMessages } from './messages';
 import { DULL, bloomColour, fadeAt, flyFadeAt, greyAt, haloAt, stepLit, stepSpot, turnDown } from './spot';
 import { drawStale, ghostMoth, ghosts, settle } from './stale';
 import { hideCard, hoverZone, placeCard, toggleFocus, zones } from './card';
 import type { Light } from './background';
-import type { FlyState, Moth, Point, ReviewTarget, Scorch, SessionMoth, Style, Vec3 } from '../types';
+import type { AgentMoth, FlyState, Moth, Point, ReviewTarget, Scorch, SessionMoth, Style, Vec3 } from '../types';
 import type { Wing } from './scene';
 
 // ---- animation ---------------------------------------------------------------
@@ -199,6 +199,7 @@ export function frame(t: number) {
   stepMessages(t); // where messages' gold pulses are, for the moths and threads below
   for (const [k, m] of live.moths) {
     m.away = awayOf(m);
+    if (m.parentId !== undefined) m.size = agentSize(m);
     const aim = mothTarget(k, m, dt, s);
     if (!aim) continue; // it flew off and is gone
     if (m.parentId === undefined) { mothFireflies(m, dt, s); if (m.zone) mothZones(m, aim.needsMe); }
@@ -695,13 +696,34 @@ function stepFocus(dt: number) {
   focusOn += ((live.focus ? 1 : 0) - focusOn) * Math.min(1, dt * 5);
   if (Math.abs(focusOn - Math.round(focusOn)) < 0.002) focusOn = Math.round(focusOn); // settled, so it's all ghost, or off, exactly
   if (!focusOn) focusFor = null;
+  if (!focusPlanned()) planFocus();
 }
+// an agent's size: in focus mode one its session started itself grows to a supervisor's, as it joins the ring
+const agentSize = (m: AgentMoth) => m.parentId === focusFor && !m.by ? m.base + Math.max(0, SIZE.supervisor - m.base) * focusOn : m.base;
 // the dev panel's way in without a card: each press focuses the next session's moth, and off after the last
 devButton('Demo', 'focus mode', 'Focus mode on the next session moth in turn (off after the last), as its card\'s focus button does', () => {
   const ids = [...live.moths.values()].flatMap(m => m.parentId === undefined && !m.satellite && !m.leaving ? [m.key] : []);
   const next = ids[ids.indexOf(live.focus ?? '') + 1];
   const id = next ?? live.focus; // the next one, or the last again to turn it off
   if (id) toggleFocus(id);
+});
+// The dev panel's focus mode with agents, on this page only: a made-up session, focused, with two agents of its own (one with
+// an agent of its own) and a message going round them every two and a half seconds. Again to end it.
+const DEMO = 'demo-focus';
+let demoTalk: ReturnType<typeof setInterval> | undefined;
+devButton('Demo', 'focus with agents', 'A made-up session in focus mode, with two agents (one with its own agent) messaging each other (this page only); again to end it', () => {
+  clearInterval(demoTalk);
+  if (demo.session) { demo.session = null; if (live.focus === DEMO) toggleFocus(DEMO); sync(); return; }
+  demo.session = { id: DEMO, state: 'working', title: 'Demo: focus mode with agents', activity: 'Planning the demo', subagents: [
+    { id: 'lead', type: 'opus-implement', description: 'Demo lead agent' },
+    { id: 'scout', type: 'Explore', description: 'Demo scout agent' },
+    { id: 'helper', type: 'sonnet-implement', description: 'Demo helper the lead started', parent: 'lead' },
+  ] };
+  sync();
+  if (live.focus !== DEMO) toggleFocus(DEMO);
+  const k = (a: string) => `${DEMO}/${a}`, route: [string, string][] = [[DEMO, k('lead')], [k('lead'), k('helper')], [k('helper'), k('lead')], [k('scout'), DEMO]];
+  let i = 0;
+  demoTalk = setInterval(() => { const r = nth(route, i++ % route.length); sendMessage(r[0], r[1]); }, 2500);
 });
 // the focused session's own moth, or one of its side sessions
 const inFocus = (m: Moth, id: string) => m.parentId === undefined && (m.key === id || m.satellite === id);
@@ -793,11 +815,12 @@ export function mothTarget(k: string, m: Moth, dt: number, s: number): Aim | nul
     tx = CX + Math.cos(ang) * far; ty = CY + Math.sin(ang) * far; ease = 1.3;
     const pad = WING_REACH * m.size;
     if ((m.x < bx - pad || m.x > bx + bw + pad || m.y < by - pad || m.y > by + bh + pad) && !m.flies?.size) { dropMoth(k, m); return null; } // its fireflies drift off first
-  } else if (parent && m.parentId !== undefined) {
-    // subagents circle their own session's moth
+  } else if (parent && m.parentId !== undefined && !m.home) {
+    // subagents circle their own session's moth, or in focus mode the agent that started them
+    const by = m.by && live.focus === m.parentId ? live.moths.get(m.by) : undefined, host = by && !by.leaving ? by : parent;
     m.a += m.speed * dt;
     const r = m.r + Math.sin(s * 2.1 + m.phase) * 6;
-    tx = parent.x + Math.cos(m.a) * r; ty = parent.y + Math.sin(m.a) * r * 0.75;
+    tx = host.x + Math.cos(m.a) * r; ty = host.y + Math.sin(m.a) * r * 0.75;
     ease = 8; flap = 29;
   } else if (needsMe && own?.perch) {
     // land with the wing joint on the paper (the joint sits 2,6 from the moth's position)
@@ -819,12 +842,12 @@ export function mothTarget(k: string, m: Moth, dt: number, s: number): Aim | nul
   } else {
     // stay near home, drifting lazily
     flying = true;
-    const [hx, hy] = stretch(own?.home ?? [CX, CY]);
+    const [hx, hy] = stretch(m.home ?? [CX, CY]); // a session's, or in focus mode one of its agents' (state.ts planFocus)
     tx = hx + Math.sin(s * 0.5 + m.phase) * 24 + Math.sin(s * 1.3 + m.phase * 2) * 8;
     ty = hy + Math.cos(s * 0.4 + m.phase) * 18 + Math.sin(s * 1.7 + m.phase) * 6;
   }
   // a scorch steers only a moth drifting near home. It flies into the flame and off it, then darts about as it settles
-  const sc = scorchStep(m, flying && !m.away); // a ghost keeps out of the flame
+  const sc = scorchStep(m, flying && !m.away && m.parentId === undefined); // a ghost keeps out of the flame, and an agent in focus mode leaves it to its session's moth
   if (sc?.hit && !sc.trailDone) { // a point on its smoke trail as it flies away, and the last where it is as the smoke stops following it
     const done = sc.t - SCORCH.hit >= TRAIL.secs, last = sc.trail?.at(-1), flown = last ? Math.hypot(m.x - last[0], m.y - last[1]) : 0;
     if (done || !last || (sc.trail?.length ?? 0) < TRAIL.most && (sc.t - last[2] >= TRAIL.every || flown >= TRAIL.apart)) {

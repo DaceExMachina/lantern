@@ -1,9 +1,9 @@
 // Sessions from the server, turned into moths (session moths and their agents), with their hover areas.
 
-import type { AgentMoth, CardAt, Moth, Session, SessionMoth, Zone } from '../types';
+import type { AgentMoth, CardAt, Moth, Point, Session, SessionMoth, Zone } from '../types';
 import { timeLabel } from '../types';
 import { chrome, live } from './live';
-import { $, AMBIENT, CX, CY, EDGES, NS, SIZE, WING_SIDE, WING_UP, pathOf, post, ringHome, stretch } from './scene';
+import { $, AMBIENT, CX, CY, EDGES, NS, SIZE, WING_SIDE, WING_UP, nth, pathOf, post, ringHome, stretch } from './scene';
 import { hash, seeded } from './lanterns';
 import { hoverZone } from './card';
 import { alertMe } from './notify';
@@ -20,11 +20,15 @@ export const QUIET_FOREVER = 8.64e15; // quietUntil for quiet hours with no end 
 // quiet hours) or, while it waits, needing me.
 export const restOf = (s: Session) => s.snoozed ? 'snoozed' : s.state === 'waiting' ? 'need' : '';
 
+// the dev panel's focus-agents demo (frame.ts), on this page only: sync shows it with the server's sessions
+export const demo: { session: Session | null } = { session: null };
+
 export function sync() {
+  const raw = demo.session ? [...live.raw, demo.session] : live.raw;
   // A side session whose parent is still alive reports back to that session, not to me: when its turn ends it keeps
   // orbiting (like agents do) and doesn't count as needing me.
-  const alive = new Set(live.raw.map(s => s.id));
-  const base = live.raw.map(s => s.state === 'waiting' && s.parent && alive.has(s.parent) ? { ...s, state: 'paused', reported: true } : s);
+  const alive = new Set(raw.map(s => s.id));
+  const base = raw.map(s => s.state === 'waiting' && s.parent && alive.has(s.parent) ? { ...s, state: 'paused', reported: true } : s);
   sessions = quiet() ? base.map(s => s.state === 'waiting' && !s.snoozed ? { ...s, snoozed: true, quiet: true } : s) : base;
   $('quiet').classList.toggle('on', quiet());
   const kept = new Set(), shown = AMBIENT ? [] : sessions; // the ambient view only needs the sessions for the glow's colour
@@ -42,12 +46,14 @@ export function sync() {
     const snooze = !!s.snoozed && !s.quiet;
     if (m.snooze === false && snooze) m.puff = performance.now() / 1000;
     m.snooze = snooze;
+    const agentIds = new Set(s.subagents.map(a => a.id));
     for (const a of s.subagents) {
       const k = s.id + '/' + a.id;
       kept.add(k);
       let am = live.moths.get(k);
       if (!am) live.moths.set(k, am = makeSubMoth(k, s.id, live.supervisor.test(a.type ?? '') ? SIZE.supervisor : SIZE.subagent));
       am.session = s; am.leaving = false;
+      if (am.parentId !== undefined) am.by = a.parent && agentIds.has(a.parent) ? s.id + '/' + a.parent : undefined;
     }
   }
   for (const [k, m] of live.moths) if (!kept.has(k)) m.leaving = true;
@@ -65,6 +71,7 @@ export function sync() {
     mine.forEach(({ id }, k) => { const m = sessionMoth(id); if (m) m.spot = ringHome(first + (k + 0.5) * count / mine.length - 0.5, n); });
   }
   for (const s of shown) { const m = sessionMoth(s.id); if (m) m.home ??= m.spot ?? [CX, CY]; } // a satellite's then circles its parent's (frame.ts)
+  planFocus();
 
   const waiting = sessions.filter(s => restOf(s) === 'need').sort((a, b) => (a.waitingSince || Infinity) - (b.waitingSince || Infinity) || (a.id < b.id ? -1 : 1)); // longest waiting first
   // the Dock app's icon shows how many sessions need me (Safari may want notification permission for this)
@@ -73,6 +80,25 @@ export function sync() {
   for (const s of waiting) if (!seenWaiting.has(s.id)) alertMe(s);
   seenWaiting = new Set(waiting.map(s => s.id));
   chrome.update();
+}
+// Focus mode's ring (live.focus): the focused session keeps its spot, and the agents it started itself take the other spots
+// round the ring, evenly spread, and drift there as session moths do (frame.ts mothTarget); each agent an agent started
+// circles that agent's moth. With focus off no agent has a home, and they all circle their session's moth.
+let plannedFor: string | null = null;
+export const focusPlanned = () => plannedFor === live.focus;
+export function planFocus() {
+  plannedFor = live.focus;
+  const direct: AgentMoth[] = [];
+  for (const m of live.moths.values()) if (m.parentId !== undefined) {
+    m.home = undefined;
+    if (m.parentId === live.focus && !m.by && !m.leaving) direct.push(m);
+  }
+  const spot = live.focus ? sessionMoth(live.focus)?.spot : undefined;
+  if (!spot || !direct.length) return;
+  direct.sort((a, b) => a.key < b.key ? -1 : 1); // the same spots in every window
+  const n = Math.max(3, direct.length + 1), spots = Array.from({ length: n }, (_, i) => ringHome(i, n));
+  const off = (p: Point) => Math.hypot(p[0] - spot[0], p[1] - spot[1]), near = spots.reduce((j, p, i) => off(p) < off(nth(spots, j)) ? i : j, 0);
+  direct.forEach((m, k) => { m.home = spots[(near + 1 + k) % n]; });
 }
 export function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
   const n = document.createElementNS(NS, tag);
@@ -124,7 +150,7 @@ function makeSessionMoth(key: string): SessionMoth {
 
 function makeSubMoth(key: string, parentId: string, size: number): AgentMoth {
   const p: Moth | undefined = live.moths.get(parentId), rand = seeded(hash(key));
-  return ({ ...mothNode(), key, size, parentId, x: p?.x ?? CX, y: p?.y ?? CY, a: rand() * 6.28,
+  return ({ ...mothNode(), key, size, base: size, parentId, x: p?.x ?? CX, y: p?.y ?? CY, a: rand() * 6.28,
     r: (size === SIZE.supervisor ? 54 : 38) + rand() * 14,
     speed: (1.1 + rand()) * (rand() < 0.5 ? -1 : 1) / size ** 0.5,
     phase: rand() * 10, cool: 0, leaving: false });
