@@ -551,6 +551,21 @@ final class LanternServer {
         if let to = (e["peers"] as? [String])?.first(where: { $0 != id && sessions[$0] != nil }) {
             send("event: message\ndata: \(jsonText(["from": id, "to": to]))\n\n")
         }
+        // A session and its own agents messaging each other, named "<session>/<agent>" for an agent: a SendMessage to "main"
+        // or to one of its agent ids, and an agent's report reaching whoever started it. Background agents report with
+        // SubagentHandback and no SubagentStop follows; the rest end with SubagentStop. Its PreToolUse, since the hand-back
+        // ends the agent's run.
+        let aid = e["agent_id"] as? String ?? "", tool = str(e["tool_name"])
+        var inner: String? // the agent it goes to, "" for the session
+        if ev == "PostToolUse" && tool == "SendMessage", let to = (e["tool_input"] as? JSON)?["to"] as? String {
+            inner = to == "main" ? "" : agents[id]?[to] != nil ? to : nil
+        } else if ev == "SubagentStop" || ev == "PreToolUse" && tool == "SubagentHandback", let a = agents[id]?[aid] {
+            inner = a["parent"] as? String ?? ""
+        }
+        if let inner, inner != aid {
+            let name = { (agent: String) in agent.isEmpty ? id : "\(id)/\(agent)" }
+            send("event: message\ndata: \(jsonText(["from": name(aid), "to": name(inner)]))\n\n")
+        }
 
         let joining = sessions[id] == nil
         var s = sessions[id] ?? ["id": id, "cwd": or(e["cwd"], "")!, "turn": "running", "started": now(), "last": 0]

@@ -35,6 +35,7 @@ export interface PR extends FlyState { url: string; label: string; title: string
 export interface Agent {
   id: string; type?: Opt<string>; description?: Opt<string>; model?: Opt<string>; activity?: Opt<string>;
   started?: Opt<number>; last?: Opt<number>;
+  parent?: Opt<string>; // the id of the agent that started it; none for one the session started
 }
 export interface Session {
   id: string; state: string; subagents: Agent[]; cwd?: Opt<string>; started?: Opt<number>; last?: Opt<number>;
@@ -53,7 +54,7 @@ const isStringOrNull = (x: unknown): x is string | null => x === null || isStrin
 const isPR = (x: unknown): x is PR => isRecord(x) && isString(x['url']) && isString(x['label']) && isString(x['need']) && isStringOrNull(x['title'])
   && optString(x['createdAt']) && optNumber(x['seen']) && optNumber(x['since']) && optString(x['was']);
 const isAgent = (x: unknown): x is Agent => isRecord(x) && isString(x['id']) && optString(x['type']) && optString(x['description'])
-  && optString(x['model']) && optString(x['activity']) && optNumber(x['started']) && optNumber(x['last']);
+  && optString(x['model']) && optString(x['activity']) && optNumber(x['started']) && optNumber(x['last']) && optString(x['parent']);
 export const isSession = (x: unknown): x is Session => isRecord(x)
   && isString(x['id']) && isString(x['state']) && arrayOf(isAgent)(x['subagents']) && optString(x['cwd']) && optNumber(x['started']) && optNumber(x['last'])
   && optString(x['parent']) && optString(x['title']) && optBoolean(x['snoozed']) && optBoolean(x['error'])
