@@ -51,6 +51,7 @@ export function sync() {
     }
   }
   for (const [k, m] of live.moths) if (!kept.has(k)) m.leaving = true;
+  if (live.focus && !kept.has(live.focus)) live.focus = null; // the focused session ended: focus mode with it
   // Homes depend only on the sessions the server sent (not their state), so every window agrees however they arrived and
   // a moth landing or taking off moves nobody. In seeded-angle order, half the sessions go to each side of the lantern (the
   // odd one to the side its angle prefers), spread evenly over that side's share of the 3 to N spots round the oval. A

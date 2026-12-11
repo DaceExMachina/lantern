@@ -527,7 +527,7 @@
   /* Every control on the card is an outer button or link that fills its zone: the padding around it, out to the card's
      edges and up to its neighbours, so the hit areas touch with no dead space. Its .face inside is the visible part
      (the pill, the hover tint), the size it always was, lit while the pointer is anywhere in the zone. */
-  :where(:is(#card, #dock) :is(button, a):is(.open, .chip, .agent, .more, .tog, .pr2, .mark, .pin, .stat), :is(#card, #dock) .chips a) { all: unset; box-sizing: border-box; cursor: pointer; } /* :where, so the rules below win */
+  :where(:is(#card, #dock) :is(button, a):is(.open, .chip, .agent, .more, .tog, .pr2, .focus, .mark, .pin, .stat), :is(#card, #dock) .chips a) { all: unset; box-sizing: border-box; cursor: pointer; } /* :where, so the rules below win */
   :is(#card, #dock) :is(button, a):focus-visible .face { outline: 1px solid var(--focus); outline-offset: 0; }
   :is(#card, #dock) .face { display: block; border-radius: var(--radius-md); }
   /* the header: its padding (the card's, above and beside it) belongs to its two buttons, the title and the pill (a stale PR's or a ghost's has a plain .title and pill, same layout) */
@@ -664,13 +664,13 @@
   #card button.more { display: block; width: 100%; } /* the agents' "n more": its zone is the band's width */
   #card button.more .face { padding: var(--space-0-5) var(--space-1-5); }
   #card button.more:hover .face { color: var(--ink-hover); background: color-mix(in srgb, var(--accent-violet) 8%, transparent); }
-  /* The bookmark and the pin: header buttons after the pill. Their zones run from the pill to the header's right edge,
+  /* The focus button, the bookmark and the pin: header buttons after the pill. Their zones run from the pill to the header's right edge,
      the header's full height, meeting each other; each .face is the bare icon, faint at rest and the accent while on. */
-  :is(#card, #dock) h3 :is(.chip, .mark):has(+ :is(.mark, .pin)) { padding-right: 0; }
-  :is(#card, #dock) h3 :is(.mark, .pin) { flex: none; display: flex; align-items: flex-start; padding: var(--space-3) var(--space-3) 0 var(--space-2); }
-  :is(#card, #dock) :is(.mark, .pin) .face { display: flex; margin-top: var(--space-0-5); color: var(--ink-faint); }
-  :is(#card, #dock) :is(.mark, .pin).on .face { color: var(--accent); }
-  :is(#card, #dock) :is(.mark, .pin):hover .face { color: var(--ink-hover); }
+  :is(#card, #dock) h3 :is(.chip, .focus, .mark):has(+ :is(.focus, .mark, .pin)) { padding-right: 0; }
+  :is(#card, #dock) h3 :is(.focus, .mark, .pin) { flex: none; display: flex; align-items: flex-start; padding: var(--space-3) var(--space-3) 0 var(--space-2); }
+  :is(#card, #dock) :is(.focus, .mark, .pin) .face { display: flex; margin-top: var(--space-0-5); color: var(--ink-faint); }
+  :is(#card, #dock) :is(.focus, .mark, .pin).on .face { color: var(--accent); }
+  :is(#card, #dock) :is(.focus, .mark, .pin):hover .face { color: var(--ink-hover); }
   /* The pinned sidebar (src/components/PinnedDock.vue): a column right of the scene, opening as the scene narrows, with one
      section per pinned session, scrolling as a whole. A section is a card's body without the card: the same padding, so
      the shared header and tray rules fit it. Its content keeps its full width while the column slides, so nothing

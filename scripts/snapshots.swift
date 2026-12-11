@@ -14,7 +14,7 @@ import WebKit
 let WIDE = NSSize(width: 720, height: 540)
 let SCENES = [("barrel", "style=barrel&hover", WIDE), ("chochin", "style=chochin", WIDE), ("moroccan", "style=moroccan", WIDE), ("ambient", "style=barrel&ambient", WIDE), ("candle", "style=candle", WIDE),
   ("chrome", "style=barrel&chrome", WIDE), ("chrome375", "style=barrel&chrome", NSSize(width: 375, height: 700)), ("panel", "style=barrel&chrome&panel", NSSize(width: 300, height: 420)),
-  ("pinned", "style=barrel&pinned", NSSize(width: 1100, height: 700))]
+  ("pinned", "style=barrel&pinned", NSSize(width: 1100, height: 700)), ("focus", "style=barrel&focus", WIDE)]
 let FAR = NSScreen.screens.map(\.frame.maxX).max()! + 10000 // beyond every display, never on one (a negative origin once landed on the laptop screen)
 let TOLERANCE = 2
 let base = CommandLine.arguments[1], update = CommandLine.arguments.contains("--update")

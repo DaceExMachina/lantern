@@ -3,7 +3,7 @@
 // frame() and the session text's tick itself), and a fake EventSource plays a fixture covering every kind of moth,
 // firefly, wisp and ghost. The harness calls __drive() until it returns 'done'; each other answer names a snapshot to take.
 // The page's query picks the scene: style=<lantern>, ambient for the second screen's view, hover to snap a hover card,
-// chrome to snap the menu, stats, recap, a card (hovered, then expanded) and the dev panel instead of the later scene (with
+// focus to snap focus mode before and on, chrome to snap the menu, stats, recap, a card (hovered, then expanded) and the dev panel instead of the later scene (with
 // /stats from statsLog), pinned to dock sess-alpha and sess-bravo in the sidebar and check the scene refitted beside it. morph runs
 // test/morph.test.js's checks instead of taking pictures: its steps answer with the mouse events to send (test/morph/main.swift).
 // sway, with screensaver, swings the lantern to the end of its swing and checks the page doesn't scroll (test/morph.test.js too).
@@ -384,9 +384,11 @@
       async () => { page.expandCard(page.live.moths.get('sess-bravo').zone); await Promise.resolve(); }, hits, // left where it was, as no frame runs () => { page.hideCard(); },
       // a stale PR's card and a ghost's, with their pills
       () => { page.enterZone([...page.wisps.values()][0].zone); }, snap('stale'), () => { page.hideCard(); page.enterZone([...page.ghosts.values()][0].zone); }, snap('ghost'), () => { page.hideCard(); }] : []),
+    // focus mode on the waiting session: it alone on the lamp, every other session a ghost moth with wisps (frame.ts)
+    ...(Q.has('focus') ? [snap('before'), () => { page.toggleFocus('sess-bravo'); }, run(3), snap('on')] : []),
     ...(Q.has('morph') ? morph() : []),
     ...(Q.has('sway') ? sway() : []),
-    ...(Q.has('chrome') || Q.has('pinned') || Q.has('morph') || Q.has('sway') ? [] : [
+    ...(Q.has('chrome') || Q.has('pinned') || Q.has('focus') || Q.has('morph') || Q.has('sway') ? [] : [
       () => { emit('message', sessionsAt(1)); emit('stale', stale(true)); },
       run(14), snap('t20'), // T = LAST
     ]),

@@ -280,6 +280,7 @@ interface MothBase {
   plain?: number; // how far it has gone to the plain resting look on the lantern, 0 to 1 (frame.ts mothColour)
   shine?: number; // how strongly it glows gold for a message it sent or got, 0 to 1 (messages.ts)
   lit?: number; // how far a bookmark row pointing at its session has lit it, 0 to 1 (spot.ts)
+  away?: number; // how far focus mode has stepped it back to a ghost moth, 0 to 1; only another session's moth steps back (frame.ts stepBack)
 }
 /** A session's moth. It wanders round its `home` (a spot on the ring, `spot`, or circling its parent's as a satellite),
  * lands on the lantern when its session waits, and is tied to the lantern by its thread. */

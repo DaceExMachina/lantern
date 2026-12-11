@@ -2,15 +2,15 @@
 
 import { live } from './live';
 import { $, AMBIENT, byId, nth, CHAIN, CX, CY, FLAME_BASE, FLAME_STRETCH, HEAT_COLUMN, LANTERN_SPAN, PLUME, SINGE_REL, SMOKE, SMOKERS, SMOKE_REL, TRAIL, VIEW, WING_REACH, WING_SIDE, WING_UP, caster, cross, dot, facesFlame, flightFrame, lerp3, pathOf, ringPoint, ringPolar, roof, stretch, unit, wing3d } from './scene';
-import { devSlider, devToggle } from '../dev';
+import { devButton, devSlider, devToggle } from '../dev';
 import { COOL, FACET_TONES, GUST, HOP, LAG, MOTH_CALL, MOTH_IDLE, MOTH_SINGED, WARM, bakeCutouts, drawHang, fakeFlame, fakeLamp, flickerFollow, hash, mix, paperBounce, paperSoft, paperWind, perchAt, seeded, style, sway, tintFor, wobble } from './lanterns';
 import { el, hoverArea, quiet, sessionMoth, sessions } from './state';
 import { DUST_DEBUG, REMOTE, bgScale, drawBackground, dust, dustData, farDust, remoteLight } from './background';
-import { FIREFLY_BLOOM, FLY, addFlyLight, byUrgency, dimLights, lampVary, lanternFlies, offBoard, swarm } from './fireflies';
+import { FIREFLY_BLOOM, FLY, addFlyLight, byUrgency, dimLights, lampVary, lanternFlies, offBoard, swarm, wispLights } from './fireflies';
 import { GOLD, goldLook, stepMessages } from './messages';
 import { DULL, bloomColour, fadeAt, flyFadeAt, greyAt, haloAt, stepLit, stepSpot, turnDown } from './spot';
-import { drawStale, ghosts, settle } from './stale';
-import { hideCard, hoverZone, placeCard, zones } from './card';
+import { drawStale, ghostMoth, ghosts, settle } from './stale';
+import { hideCard, hoverZone, placeCard, toggleFocus, zones } from './card';
 import type { Light } from './background';
 import type { FlyState, Moth, Point, ReviewTarget, Scorch, SessionMoth, Style, Vec3 } from '../types';
 import type { Wing } from './scene';
@@ -194,13 +194,16 @@ export function frame(t: number) {
   drawShine(s, flame);
   drawHeat(s, flame);
   if (style.shine && !AMBIENT) drawLeaves(s); // the second screen hides the lantern, as drawShine does
-  if (!AMBIENT) { const n = live.flyLightN; swarm(lanternFlies, new Map(offBoard(live.reviewsOn ? live.reviews : [], live.raw, live.staleOn ? live.stalePRs : []).map(r => [r.url, r])), lightAt(), [125, 170], dt, Date.now(), lampVary); dimLights(n, flyFadeAt(0)); reviewZones(); } // a third while a bookmark's hovered (spot.ts)
+  stepFocus(dt);
+  if (!AMBIENT) { const n = live.flyLightN; swarm(lanternFlies, new Map(offBoard(live.reviewsOn ? live.reviews : [], live.raw, live.staleOn ? live.stalePRs : []).map(r => [r.url, r])), lightAt(), [125, 170], dt, Date.now(), lampVary); dimLights(n, flyFadeAt(0)); wispLights(n, focusOn); reviewZones(); } // a third while a bookmark's hovered (spot.ts), wisps in focus mode
   stepMessages(t); // where messages' gold pulses are, for the moths and threads below
   for (const [k, m] of live.moths) {
+    m.away = awayOf(m);
     const aim = mothTarget(k, m, dt, s);
     if (!aim) continue; // it flew off and is gone
     if (m.parentId === undefined) { mothFireflies(m, dt, s); if (m.zone) mothZones(m, aim.needsMe); }
     mothMove(m, aim, dt, s);
+    if (stepBack(m, s, dt)) continue; // all ghost: nothing of it left to draw in the SVG
     const [far, near] = mothWings(m, aim, dt, s);
     mothColour(m, aim.needsMe, far, near, dt);
     mothZs(m, s);
@@ -682,6 +685,40 @@ export function scorchStep(m: Pick<Moth, 'key' | 'session' | 'size' | 'scorch'> 
   return e;
 }
 // ---- moths -------------------------------------------------------------------
+// Focus mode (live.focus, card.ts toggleFocus): every other session's moth steps back as a ghost moth (stale.ts), drifting by
+// its home and never landing, its fireflies and the lamp's review fireflies as wisps, none of them hoverable, so the focused
+// moth is the only one on the lantern. Agents stay as they are, circling their session's moth or its ghost. It eases in and
+// out (focusOn) for the session it was last on (focusFor), so turning it off brings them back the way they went.
+let focusOn = 0, focusFor: string | null = null;
+function stepFocus(dt: number) {
+  if (live.focus) focusFor = live.focus;
+  focusOn += ((live.focus ? 1 : 0) - focusOn) * Math.min(1, dt * 5);
+  if (Math.abs(focusOn - Math.round(focusOn)) < 0.002) focusOn = Math.round(focusOn); // settled, so it's all ghost, or off, exactly
+  if (!focusOn) focusFor = null;
+}
+// the dev panel's way in without a card: each press focuses the next session's moth, and off after the last
+devButton('Demo', 'focus mode', 'Focus mode on the next session moth in turn (off after the last), as its card\'s focus button does', () => {
+  const ids = [...live.moths.values()].flatMap(m => m.parentId === undefined && !m.satellite && !m.leaving ? [m.key] : []);
+  const next = ids[ids.indexOf(live.focus ?? '') + 1];
+  const id = next ?? live.focus; // the next one, or the last again to turn it off
+  if (id) toggleFocus(id);
+});
+// the focused session's own moth, or one of its side sessions
+const inFocus = (m: Moth, id: string) => m.parentId === undefined && (m.key === id || m.satellite === id);
+const awayOf = (m: Moth) => focusFor && m.parentId === undefined && !inFocus(m, focusFor) ? focusOn : 0;
+// A moth stepping back fades out of the SVG as its ghost fades in, drawn by the shader like the stale ghosts, ghost-sized,
+// at the moth's place and its wingbeat (a ghost's never asks for the full frame rate). True once it's all ghost.
+function stepBack(m: Moth, s: number, dt: number) {
+  const away = m.away ?? 0, gone = away === 1;
+  if (away) {
+    m.rate ??= wingRate(m.key);
+    if (gone) m.beat = (m.beat ?? m.phase) + 22.4 * m.rate * dt; // mothWings keeps it beating until then
+    ghostMoth(m.x, m.y, 1, m.beat ?? m.phase, 0.7 * Math.sin(s * 0.17 + m.phase), 0.14 * away);
+  }
+  put(m.g, 'visibility', gone ? 'hidden' : 'visible');
+  if (m.parentId === undefined) { put(m.thread, 'visibility', gone ? 'hidden' : 'visible'); for (const g of m.gilt) put(g, 'visibility', gone ? 'hidden' : 'visible'); }
+  return gone;
+}
 // A session moth's home eases toward the spot sync gave it, so when sessions come or go the others slide over to make
 // room rather than jump (about 95% there in two seconds). It goes round the ring (ringHome), the short way, never
 // across it: homes stay in the order they sit round it, which keeps landed moths' lines from crossing (perchAt).
@@ -730,7 +767,8 @@ export function mothTarget(k: string, m: Moth, dt: number, s: number): Aim | nul
   if (m.parentId !== undefined && (!parent || parent.leaving)) m.leaving = true;
   // a session waiting on you lands; so does an idle one (nothing running, e.g. after /compact), resting without the violet
   // (with ?scorch none lands, so there's always a moth in the air to scorch)
-  const needsMe = !SCORCH_DEMO && !m.leaving && !m.parentId && (m.session?.state === 'waiting' || m.session?.state === 'idle');
+  // In focus mode only the focused session (and its side sessions) lands.
+  const needsMe = !SCORCH_DEMO && !m.leaving && !m.parentId && (m.session?.state === 'waiting' || m.session?.state === 'idle') && !(live.focus && !inFocus(m, live.focus));
   // Where it lands, or would: its spot follows its home round as that glides. It's worked out on the lantern at rest, so
   // it stays put on the paper as the lantern sways and a landed moth rides it without sliding. A flying moth would land
   // on the fresh landing's spot (alongFor).
@@ -786,7 +824,7 @@ export function mothTarget(k: string, m: Moth, dt: number, s: number): Aim | nul
     ty = hy + Math.cos(s * 0.4 + m.phase) * 18 + Math.sin(s * 1.7 + m.phase) * 6;
   }
   // a scorch steers only a moth drifting near home. It flies into the flame and off it, then darts about as it settles
-  const sc = scorchStep(m, flying);
+  const sc = scorchStep(m, flying && !m.away); // a ghost keeps out of the flame
   if (sc?.hit && !sc.trailDone) { // a point on its smoke trail as it flies away, and the last where it is as the smoke stops following it
     const done = sc.t - SCORCH.hit >= TRAIL.secs, last = sc.trail?.at(-1), flown = last ? Math.hypot(m.x - last[0], m.y - last[1]) : 0;
     if (done || !last || (sc.trail?.length ?? 0) < TRAIL.most && (sc.t - last[2] >= TRAIL.every || flown >= TRAIL.apart)) {
@@ -830,6 +868,7 @@ export function mothFireflies(m: SessionMoth, dt: number, s: number) {
   const home = stretch(m.home ?? [CX, CY]), flies = m.flies ??= new Map(), n = live.flyLightN;
   swarm(flies, new Map([...want].slice(0, 10)), home, [34, 55], dt);
   dimLights(n, flyFadeAt(m.lit ?? 0)); // a third while a bookmark points at another session (spot.ts)
+  wispLights(n, m.away ?? 0); // wisps while focus mode steps it back
   // while the moth is landed, a faint dotted line ties its fireflies (still at its home spot) to where it sits: from the
   // middle of the swarm straight toward its perch, along its line (perchAt), which crosses no other at rest
   if (!m.flyLine) { const box = $('flies', SVGGElement); m.flyLine = box.insertBefore(el('path', { fill: 'none', stroke: FLY.mention, 'stroke-width': 1.2, 'stroke-dasharray': '2 5', 'stroke-linecap': 'round' }), box.firstChild); }
@@ -859,7 +898,7 @@ export function reviewZones() {
       const target: ReviewTarget = { review, zone: hoverZone(() => target, () => { open(url, '_blank', 'noopener'); }, 20) };
       reviewCards.set(url, card = target);
     }
-    if (card) Object.assign(card.zone, { x: f.x, y: f.y, off: !!f.leave });
+    if (card) Object.assign(card.zone, { x: f.x, y: f.y, off: !!f.leave || !!live.focus });
   }
 }
 
@@ -871,12 +910,12 @@ export function mothZones(m: SessionMoth, needsMe: boolean) {
   // no longer overlap and steal each other's card. It sits on the middle of the wings (m.shade, from the last frame),
   // not on m.x, m.y, the joint resting on the paper, which lies below it and would hang the area over the moth below.
   [m.zx, m.zy] = needsMe ? m.shade || [m.x, m.y] : stretch(home);
-  Object.assign(m.zone, { x: m.zx, y: m.zy, r: needsMe ? 32 : 56, off: !!m.leaving }); // back on for a moth that came back (state.ts sync)
+  Object.assign(m.zone, { x: m.zx, y: m.zy, r: needsMe ? 32 : 56, off: !!m.leaving || !!m.away }); // back on for a moth that came back (state.ts sync)
   // once it has landed, its fireflies back home get a hover area of their own with the same card
   if (m.flies) {
     m.flyZone ??= hoverArea(() => m, 'flies');
     [m.fx, m.fy] = stretch(home);
-    Object.assign(m.flyZone, { x: m.fx, y: m.fy, r: 62, off: !(needsMe && m.flies.size && !m.leaving) });
+    Object.assign(m.flyZone, { x: m.fx, y: m.fy, r: 62, off: !(needsMe && m.flies.size && !m.leaving && !m.away) });
   }
 }
 
@@ -994,7 +1033,7 @@ export function mothColour(m: Moth, needsMe: boolean, far: Wing, near: Wing, dt:
     const tone = facesFlame(pts.normal, dx, dy) ? mix(wing, '#FFFFFF', 0.18 * shading) : mix(mix(wing, '#2B2440', 0.22 * shading), pal('glow'), 0.12 * shading);
     if (path.style.fill !== tone) path.style.fill = tone;
   }
-  put(m.back.parentElement, 'opacity', fadeAt(spotLit).toFixed(2)); // the wings' group, so one wing doesn't show through the other
+  put(m.back.parentElement, 'opacity', (fadeAt(spotLit) * (1 - (m.away ?? 0))).toFixed(2)); // the wings' group, so one wing doesn't show through the other
   const st = m.g.style;
   st.setProperty('--wing', wing);
 }
@@ -1069,7 +1108,7 @@ function mothThread(m: Moth, dt: number, s: number) {
   if (m.thread) m.thread.style.display = orbit && !orbit.leaving ? 'none' : '';
   if (!m.thread || orbit && !orbit.leaving || !m.perch) return;
   const [[ax, ay], [bx, by]] = threadEnds(m);
-  put(m.thread, 'stroke-opacity', fadeAt(m.lit ?? 0).toFixed(2)); // dimmed with its moth (spot.ts; mothColour eased m.lit)
+  put(m.thread, 'stroke-opacity', (fadeAt(m.lit ?? 0) * (1 - (m.away ?? 0))).toFixed(2)); // dimmed with its moth (spot.ts; mothColour eased m.lit)
   m.bowK = (m.bowK ?? crowd()) + (crowd() - (m.bowK ?? crowd())) * Math.min(1, dt * 2);
   put(m.thread, 'd', bowed(ax, ay, bx, by, m, s, threadBow));
   // The thread's stroke is a gradient from the lantern to the moth, see-through at both ends so it fades in from

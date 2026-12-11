@@ -4,8 +4,8 @@
 import { live } from './live';
 import { $, AMBIENT, CHAIN, HEAT_COLUMN, PLUME, PLUMES, Q, SMOKE_COL, TRAIL_POINTS, VIEW, glf, nth } from './scene';
 import { hex, style } from './lanterns';
-import { flyLights } from './fireflies';
-import { WISP_TINT, ghostWings } from './stale';
+import { WISP_TINT, flyLights } from './fireflies';
+import { ghostWings } from './stale';
 import { swayAngle } from './frame';
 import type { Heat } from './frame';
 import type { Point, Vec3 } from '../types';
@@ -345,7 +345,7 @@ const ghostsBuf = gl.createBuffer();
 function drawGhosts(box: Box) {
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   gl.useProgram(GHOSTS.p);
-  gl.bindBuffer(gl.ARRAY_BUFFER, ghostsBuf); gl.bufferData(gl.ARRAY_BUFFER, ghostWings, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, ghostsBuf); gl.bufferData(gl.ARRAY_BUFFER, ghostWings.subarray(0, 3 * live.ghostWingN), gl.DYNAMIC_DRAW); // just the corners queued: the buffer has room for focus mode's ghosts too
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
   gl.uniform4f(GHOSTS.u('uBox'), ...box); gl.uniform3fv(GHOSTS.u('uCol'), rgb(WISP_TINT));
   gl.drawArrays(gl.TRIANGLES, 0, live.ghostWingN);
