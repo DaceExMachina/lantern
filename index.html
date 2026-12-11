@@ -356,7 +356,10 @@
   #review .who b { font-weight: var(--weight-regular); color: var(--ink); }
   #review a { color: var(--accent-violet); text-decoration: none; }
   #review a:hover { color: var(--ink-hover); }
-  #review .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); padding-top: var(--space-2); border-top: 1px solid var(--line-soft); }
+  /* pinned to the bottom of the scrolling panel; the negative margins and matching padding run it out over the panel's own
+     padding, so it sits flush with the edges, and its bottom offset is that padding too (sticky measures from the content
+     box). --night is the panel's surface without its alpha: --surface is 96% opaque and lets the scrolling text show through */
+  #review .actions { position: sticky; bottom: calc(-1 * var(--space-4)); z-index: var(--z-tip); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); padding: var(--space-2) var(--space-4) var(--space-4); background: var(--night); border-top: 1px solid var(--line-soft); }
   #review .link { all: unset; cursor: pointer; color: var(--accent-violet); }
   #review .link:hover { color: var(--ink-hover); }
   #review :is(.link, a, .close):focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
