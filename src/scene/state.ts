@@ -1,9 +1,9 @@
 // Sessions from the server, turned into moths (session moths and their agents), with their hover areas.
 
-import type { AgentMoth, CardAt, Moth, Point, Session, SessionMoth, Zone } from '../types';
+import type { AgentMoth, CardAt, Moth, Session, SessionMoth, Zone } from '../types';
 import { timeLabel } from '../types';
 import { chrome, live } from './live';
-import { $, AMBIENT, CX, CY, EDGES, NS, SIZE, WING_SIDE, WING_UP, nth, pathOf, post, ringHome, stretch } from './scene';
+import { $, AMBIENT, CX, CY, EDGES, NS, SIZE, WING_SIDE, WING_UP, pathOf, post, ringHome, stretch } from './scene';
 import { hash, seeded } from './lanterns';
 import { hoverZone } from './card';
 import { alertMe } from './notify';
@@ -68,7 +68,10 @@ export function sync() {
   const n = Math.max(3, own.length), mid = own[own.length >> 1], leftCount = (own.length >> 1) + (own.length & 1 && mid && want(mid.id) < 0.5 ? 1 : 0);
   for (const left of [true, false]) {
     const first = left ? 0 : Math.ceil(n / 2), count = left ? Math.ceil(n / 2) : Math.floor(n / 2), mine = left ? own.slice(0, leftCount) : own.slice(leftCount);
-    mine.forEach(({ id }, k) => { const m = sessionMoth(id); if (m) m.spot = ringHome(first + (k + 0.5) * count / mine.length - 0.5, n); });
+    mine.forEach(({ id }, k) => {
+      const m = sessionMoth(id), i = first + (k + 0.5) * count / mine.length - 0.5;
+      if (m) { m.spot = ringHome(i, n); m.loop = (i + 0.5) / n; }
+    });
   }
   for (const s of shown) { const m = sessionMoth(s.id); if (m) m.home ??= m.spot ?? [CX, CY]; } // a satellite's then circles its parent's (frame.ts)
   planFocus();
@@ -81,9 +84,11 @@ export function sync() {
   seenWaiting = new Set(waiting.map(s => s.id));
   chrome.update();
 }
-// Focus mode's ring (live.focus): the focused session keeps its spot, and the agents it started itself take the other spots
-// round the ring, evenly spread, and drift there as session moths do (frame.ts mothTarget); each agent an agent started
-// circles that agent's moth. With focus off no agent has a home, and they all circle their session's moth.
+// Focus mode's ring (live.focus): the agents the focused session started itself take spots on the ring beside its moth,
+// either side in turn, and drift there as session moths do (frame.ts mothTarget); each agent an agent started circles that
+// agent's moth. Spread evenly round the whole ring instead, they'd sit on the other sessions' ghosts, whose homes are spread
+// the same way. With focus off no agent has a home, and they all circle their session's moth.
+const FOCUS_STEP = 0.1; // how far round the ring each agent's spot is from the next (the whole ring is 1)
 let plannedFor: string | null = null;
 export const focusPlanned = () => plannedFor === live.focus;
 export function planFocus() {
@@ -93,12 +98,13 @@ export function planFocus() {
     m.home = undefined;
     if (m.parentId === live.focus && !m.by && !m.leaving) direct.push(m);
   }
-  const spot = live.focus ? sessionMoth(live.focus)?.spot : undefined;
-  if (!spot || !direct.length) return;
+  const at = live.focus ? sessionMoth(live.focus)?.loop : undefined;
+  if (at === undefined) return;
   direct.sort((a, b) => a.key < b.key ? -1 : 1); // the same spots in every window
-  const n = Math.max(3, direct.length + 1), spots = Array.from({ length: n }, (_, i) => ringHome(i, n));
-  const off = (p: Point) => Math.hypot(p[0] - spot[0], p[1] - spot[1]), near = spots.reduce((j, p, i) => off(p) < off(nth(spots, j)) ? i : j, 0);
-  direct.forEach((m, k) => { m.home = spots[(near + 1 + k) % n]; });
+  direct.forEach((m, k) => {
+    const q = at + FOCUS_STEP * (k + 2 >> 1) * (k % 2 ? -1 : 1); // one step after it, one before, two after, ...
+    m.home = ringHome((q % 1 + 1) % 1 - 0.5, 1);
+  });
 }
 export function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
   const n = document.createElementNS(NS, tag);

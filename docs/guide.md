@@ -29,6 +29,7 @@ A few smaller things to watch for:
 
 - Threads pulse with a little glow each time a session or one of its agents runs a tool.
 - When one session sends another a message, the sender glows gold, a gold pulse runs down its thread to the lantern and up the other's, and the receiver glows gold too. Only that a message went is shown, never what it said.
+- In focus mode, the focused session's own agents leave their orbit for spots of their own on the ring beside its moth, at least a supervisor's size, and an agent one of them started circles that agent's moth. Every other session's agents step back as faint ghosts with their session. Messages between the session and its agents, and an agent's report when it finishes, glow gold on their moths the same way. Agents have no thread, so the pulse runs only along the session's. Outside focus mode these messages show nothing.
 - Each session gets its own colour, one of twelve spread around the colour wheel, so you can tell moths apart. The same colour marks it in the system dropdown (the CPU and RAM readout at the top left) and on its cards.
 - A singed moth (grey) means the turn ended with an API error.
 

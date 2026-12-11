@@ -1,5 +1,5 @@
 // Focus mode with agents (src/scene/state.ts planFocus, frame.ts mothTarget): the focused session's own agents leave its moth
-// for spots of their own round the ring, at least supervisor size, and an agent another agent started circles that agent's
+// for spots of their own on the ring either side of it, at least supervisor size, and an agent another agent started circles that agent's
 // moth. Messages naming an agent play only then. Off, or for any other session, every agent circles its session's moth.
 import assert from 'node:assert';
 import { afterEach, test, vi } from 'vitest';
@@ -34,17 +34,19 @@ test('focus mode flies the session\'s own agents out to the ring at supervisor s
   card.toggleFocus('api');
   play(5);
   const [lead, scout] = [m('api/lead'), m('api/scout')];
-  assert.ok(lead.home && scout.home && lead.home !== scout.home, 'each of its own agents has a spot of its own');
+  const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  assert.ok(lead.home && scout.home, 'each of its own agents has a spot');
+  assert.ok(apart(lead.home, scout.home) > 150, 'on either side of api\'s moth');
   for (const k of ['api/lead', 'api/scout']) {
-    const a = m(k), [hx, hy] = a.home;
-    assert.ok(farthest(k, 'api') > 120, `${k} has left api's moth`);
-    assert.ok(Math.hypot(a.x - hx, a.y - hy) < 60, `${k} drifts by its spot: ${Math.round(Math.hypot(a.x - hx, a.y - hy))} away`);
+    const a = m(k);
+    assert.ok(apart(a.home, m('api').home) > 90 && apart(a.home, m('api').home) < 160, `${k}'s spot is beside api's: ${Math.round(apart(a.home, m('api').home))} away`);
+    assert.ok(apart([a.x, a.y], a.home) < 60, `${k} drifts by its spot: ${Math.round(apart([a.x, a.y], a.home))} away`);
   }
   assert.deepStrictEqual([lead.size, scout.size], [SIZE.supervisor, SIZE.supervisor], 'grown to a supervisor\'s size');
   assert.strictEqual(m('api/helper').home, undefined, 'the agent lead started has no spot');
   assert.ok(farthest('api/helper', 'api/lead') < 90, 'it circles lead');
   assert.strictEqual(m('api/helper').size, SIZE.subagent, 'at its own size');
-  assert.ok(!m('blog/b1').home && farthest('blog/b1', 'blog') < 90, 'another session\'s agent keeps circling its own moth');
+  assert.ok(!m('blog/b1').home && farthest('blog/b1', 'blog') < 90, 'another session\'s agent keeps circling its own moth (as a ghost)');
   card.toggleFocus('api');
   play(5);
   for (const k of ['api/lead', 'api/scout', 'api/helper']) assert.ok(!m(k).home && farthest(k, 'api') < 90, `${k} circles api again`);

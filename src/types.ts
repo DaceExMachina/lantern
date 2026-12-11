@@ -288,6 +288,7 @@ interface MothBase {
 export interface SessionMoth extends MothBase {
   parentId?: undefined; thread: SVGPathElement; gilt: SVGPathElement[]; zone: Zone; flyZone?: Zone; cardAt?: CardAt;
   satellite?: string | null; spot?: Point; home?: Point; snooze?: boolean;
+  loop?: number; // how far round the ring its spot is, 0 to 1 from the bottom gap's left (state.ts sync); none for a satellite
   // which spot on its line it lands on, and the hop it landed from (frame.ts mothTarget)
   along?: number; perchKey?: string; hopSlot?: number | undefined;
   // its hover areas' spots, its thread's gradient, bow and pulses, and its fireflies' line
