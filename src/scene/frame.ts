@@ -4,7 +4,7 @@ import { live } from './live';
 import { $, AMBIENT, byId, nth, CHAIN, CX, CY, FLAME_BASE, FLAME_STRETCH, HEAT_COLUMN, LANTERN_SPAN, PLUME, SINGE_REL, SMOKE, SMOKERS, SMOKE_REL, TRAIL, VIEW, WING_REACH, WING_SIDE, WING_UP, caster, cross, dot, facesFlame, flightFrame, lerp3, pathOf, ringPoint, ringPolar, roof, SIZE, stretch, unit, wing3d } from './scene';
 import { devButton, devSlider, devToggle } from '../dev';
 import { COOL, FACET_TONES, GUST, HOP, LAG, MOTH_CALL, MOTH_IDLE, MOTH_SINGED, WARM, bakeCutouts, drawHang, fakeFlame, fakeLamp, flickerFollow, hash, mix, paperBounce, paperSoft, paperWind, perchAt, seeded, style, sway, tintFor, wobble } from './lanterns';
-import { demo, el, focusPlanned, hoverArea, planFocus, quiet, sessionMoth, sessions, sync } from './state';
+import { demo, el, hoverArea, quiet, sessionMoth, sessions, sync } from './state';
 import { DUST_DEBUG, REMOTE, bgScale, drawBackground, dust, dustData, farDust, remoteLight } from './background';
 import { FIREFLY_BLOOM, FLY, addFlyLight, byUrgency, dimLights, lampVary, lanternFlies, offBoard, swarm, wispLights } from './fireflies';
 import { GOLD, goldLook, sendMessage, stepMessages } from './messages';
@@ -694,8 +694,8 @@ export function scorchStep(m: Pick<Moth, 'key' | 'session' | 'size' | 'scorch'> 
 // ---- moths -------------------------------------------------------------------
 // Focus mode (live.focus, card.ts toggleFocus): every other session's moth steps back as a ghost moth (stale.ts), drifting by
 // its home and never landing, its fireflies and the lamp's review fireflies as wisps, none of them hoverable, so the focused
-// moth is the only one on the lantern. Agents step back with their session: the focused one's own fly as moths of their own
-// (state.ts planFocus). It eases in and out (focusOn) for the session it was last on (focusFor), so turning it off brings them
+// moth is the only one on the lantern. Agents step back with their session: the focused one's own gather by the moths that
+// started them (mothTarget). It eases in and out (focusOn) for the session it was last on (focusFor), so turning it off brings them
 // back the way they went.
 let focusOn = 0, focusFor: string | null = null;
 function stepFocus(dt: number) {
@@ -703,10 +703,10 @@ function stepFocus(dt: number) {
   focusOn += ((live.focus ? 1 : 0) - focusOn) * Math.min(1, dt * 5);
   if (Math.abs(focusOn - Math.round(focusOn)) < 0.002) focusOn = Math.round(focusOn); // settled, so it's all ghost, or off, exactly
   if (!focusOn) focusFor = null;
-  if (!focusPlanned()) planFocus();
 }
+const FAN_REACH = 30; // how far an agent sits from the moth that started it in focus mode, per unit of their two sizes
 const FOCUS_PACE = 0.2; // how fast the review fireflies round the lamp circle in focus mode, as a share of their own speeds
-// an agent's size: in focus mode one its session started itself grows to a supervisor's, as it joins the ring
+// an agent's size: in focus mode one its session started itself grows to a supervisor's
 const agentSize = (m: AgentMoth) => m.parentId === focusFor && !m.by ? m.base + Math.max(0, SIZE.supervisor - m.base) * focusOn : m.base;
 // the dev panel's way in without a card: each press focuses the next session's moth, and off after the last
 devButton('Demo', 'focus mode', 'Focus mode on the next session moth in turn (off after the last), as its card\'s focus button does', () => {
@@ -827,12 +827,19 @@ export function mothTarget(k: string, m: Moth, dt: number, s: number): Aim | nul
     tx = CX + Math.cos(ang) * far; ty = CY + Math.sin(ang) * far; ease = 1.3;
     const pad = WING_REACH * m.size;
     if ((m.x < bx - pad || m.x > bx + bw + pad || m.y < by - pad || m.y > by + bh + pad) && !m.flies?.size) { dropMoth(k, m); return null; } // its fireflies drift off first
-  } else if (parent && m.parentId !== undefined && !m.home) {
-    // subagents circle their own session's moth, or in focus mode the agent that started them
-    const by = m.by && live.focus === m.parentId ? live.moths.get(m.by) : undefined, host = by && !by.leaving ? by : parent;
+  } else if (parent && m.parentId !== undefined && live.focus === m.parentId) {
+    // In focus mode an agent gathers by the moth that started it (its session's, or the agent's that started it), on its far
+    // side from the lamp, fanned out with its siblings (fan, state.ts sync) and drifting gently in place, so its strand
+    // (agentStrand) stays short. Circling there, its strand would sweep round over the lamp side and the other agents.
+    const by = m.by ? live.moths.get(m.by) : undefined, host = by && !by.leaving ? by : parent;
+    const a = Math.atan2(host.y - CY, host.x - CX) + (m.fan ?? 0), d = FAN_REACH * (host.size + m.size);
+    tx = host.x + Math.cos(a) * d + Math.sin(s * 0.5 + m.phase) * 8; ty = host.y + Math.sin(a) * d + Math.cos(s * 0.4 + m.phase) * 6;
+    ease = 3;
+  } else if (parent && m.parentId !== undefined) {
+    // subagents circle their own session's moth
     m.a += m.speed * dt;
     const r = m.r + Math.sin(s * 2.1 + m.phase) * 6;
-    tx = host.x + Math.cos(m.a) * r; ty = host.y + Math.sin(m.a) * r * 0.75;
+    tx = parent.x + Math.cos(m.a) * r; ty = parent.y + Math.sin(m.a) * r * 0.75;
     ease = 8; flap = 29;
   } else if (needsMe && own?.perch) {
     // land with the wing joint on the paper (the joint sits 2,6 from the moth's position)
@@ -854,12 +861,12 @@ export function mothTarget(k: string, m: Moth, dt: number, s: number): Aim | nul
   } else {
     // stay near home, drifting lazily
     flying = true;
-    const [hx, hy] = stretch(m.home ?? [CX, CY]); // a session's, or in focus mode one of its agents' (state.ts planFocus)
+    const [hx, hy] = stretch(own?.home ?? [CX, CY]);
     tx = hx + Math.sin(s * 0.5 + m.phase) * 24 + Math.sin(s * 1.3 + m.phase * 2) * 8;
     ty = hy + Math.cos(s * 0.4 + m.phase) * 18 + Math.sin(s * 1.7 + m.phase) * 6;
   }
   // a scorch steers only a moth drifting near home. It flies into the flame and off it, then darts about as it settles
-  const sc = scorchStep(m, flying && !m.away && m.parentId === undefined); // a ghost keeps out of the flame, and an agent drifting home in focus mode leaves it to its session's moth
+  const sc = scorchStep(m, flying && !m.away); // a ghost keeps out of the flame
   if (sc?.hit && !sc.trailDone) { // a point on its smoke trail as it flies away, and the last where it is as the smoke stops following it
     const done = sc.t - SCORCH.hit >= TRAIL.secs, last = sc.trail?.at(-1), flown = last ? Math.hypot(m.x - last[0], m.y - last[1]) : 0;
     if (done || !last || (sc.trail?.length ?? 0) < TRAIL.most && (sc.t - last[2] >= TRAIL.every || flown >= TRAIL.apart)) {
@@ -1173,11 +1180,12 @@ function mothThread(m: Moth, dt: number, s: number) {
   }
   drawThread(m, m.thread, m.gilt, ax, ay, bx, by, s, at, lit, glow, base);
 }
-// An agent's strand to the moth that started it (its session's, or in focus mode the agent's that started it), shown only
-// while a message runs along it (messages.ts sets strandWant): it fades in over about half a second, as moths step back in
-// focus mode, and out again after. Made the first time it's needed, and kept, hidden, from then on.
+// In focus mode, each of the focused session's agents hangs from a strand to the moth that started it (the session's, or
+// the agent's that started it), which carries their messages' gold pulses (messages.ts). It fades in over about half a
+// second, as moths step back, when focus mode turns on or the agent appears, and out when either ends. Made the first
+// time it's needed, and kept, hidden, from then on.
 function agentStrand(m: AgentMoth, dt: number, s: number) {
-  const on = m.strand = (m.strand ?? 0) + ((m.strandWant ? 1 : 0) - (m.strand ?? 0)) * Math.min(1, dt * 5);
+  const on = m.strand = (m.strand ?? 0) + ((m.parentId === live.focus && !m.leaving ? 1 : 0) - (m.strand ?? 0)) * Math.min(1, dt * 5);
   if (!m.thread || !m.gilt) {
     if (on < 0.01) return;
     m.thread = el('path'); m.gilt = [el('path'), el('path'), el('path')];

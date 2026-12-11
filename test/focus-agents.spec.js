@@ -1,6 +1,7 @@
-// Focus mode with agents (src/scene/state.ts planFocus, frame.ts mothTarget): the focused session's own agents leave its moth
-// for spots of their own on the ring either side of it, at least supervisor size, and an agent another agent started circles that agent's
-// moth. Messages naming an agent play only then. Off, or for any other session, every agent circles its session's moth.
+// Focus mode with agents (src/scene/frame.ts mothTarget, state.ts sync's fan): the focused session's own agents gather just
+// past its moth, on its far side from the lamp, at least supervisor size, and an agent another agent started gathers by that
+// agent's moth. None circles. Messages naming an agent play only then. Off, or for any other session, every agent circles
+// its session's moth.
 import assert from 'node:assert';
 import { afterEach, test, vi } from 'vitest';
 import { layOut } from './page.js';
@@ -26,31 +27,46 @@ const load = async () => {
   return { live, card, play, m, farthest, SIZE: scene.SIZE, messages };
 };
 
-test('focus mode flies the session\'s own agents out to the ring at supervisor size, its agents\' agents round them, and back after', async () => {
+test('focus mode gathers each agent just past the moth that started it, on its side of the lamp, without circling, and back after', async () => {
   const { card, play, m, farthest, SIZE } = await load();
   play(4);
   for (const k of ['api/lead', 'api/scout', 'api/helper']) assert.ok(farthest(k, 'api') < 90, `${k} circles api before focus`);
   assert.deepStrictEqual(['api/lead', 'api/helper'].map(k => m(k).size), [SIZE.subagent, SIZE.subagent], 'small, as plain subagents are');
+  const kids = [['api/lead', 'api'], ['api/scout', 'api'], ['api/helper', 'api/lead']];
+  // the largest step any of them takes in a frame, over `frames` frames
+  const steps = frames => { let most = 0; for (let i = 0; i < frames; i++) { const was = kids.map(([k]) => [m(k).x, m(k).y]); play(1 / 60); kids.forEach(([k], n) => { most = Math.max(most, Math.hypot(m(k).x - was[n][0], m(k).y - was[n][1])); }); } return most; };
   card.toggleFocus('api');
-  play(5);
-  const [lead, scout] = [m('api/lead'), m('api/scout')];
-  const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
-  assert.ok(lead.home && scout.home, 'each of its own agents has a spot');
-  assert.ok(apart(lead.home, scout.home) > 150, 'on either side of api\'s moth');
-  for (const k of ['api/lead', 'api/scout']) {
-    const a = m(k);
-    assert.ok(apart(a.home, m('api').home) > 90 && apart(a.home, m('api').home) < 160, `${k}'s spot is beside api's: ${Math.round(apart(a.home, m('api').home))} away`);
-    assert.ok(apart([a.x, a.y], a.home) < 60, `${k} drifts by its spot: ${Math.round(apart([a.x, a.y], a.home))} away`);
+  assert.ok(steps(60) < 12, 'they glide over rather than jump');
+  play(4);
+  // over three seconds: each one's distance from its parent moth, whether it's on that moth's side of the lamp (CX 340,
+  // CY 330), and how far round its parent it turns
+  const seen = new Map(kids.map(([k]) => [k, { near: Infinity, far: 0, side: true, turn: 0, a: null }]));
+  for (let i = 0; i < 180; i++) {
+    play(1 / 60);
+    for (const [k, host] of kids) {
+      const c = m(k), p = m(host), o = seen.get(k), d = Math.hypot(c.x - p.x, c.y - p.y), a = Math.atan2(c.y - p.y, c.x - p.x);
+      o.near = Math.min(o.near, d); o.far = Math.max(o.far, d);
+      o.side &&= (c.x - 340) * (p.x - 340) + (c.y - 330) * (p.y - 330) > 0;
+      if (o.a !== null) o.turn += Math.abs(Math.atan2(Math.sin(a - o.a), Math.cos(a - o.a)));
+      o.a = a;
+    }
   }
-  assert.deepStrictEqual([lead.size, scout.size], [SIZE.supervisor, SIZE.supervisor], 'grown to a supervisor\'s size');
-  assert.strictEqual(m('api/helper').home, undefined, 'the agent lead started has no spot');
-  assert.ok(farthest('api/helper', 'api/lead') < 90, 'it circles lead');
-  assert.strictEqual(m('api/helper').size, SIZE.subagent, 'at its own size');
-  assert.ok(!m('blog/b1').home && farthest('blog/b1', 'blog') < 90, 'another session\'s agent keeps circling its own moth (as a ghost)');
+  for (const [k, host] of kids) {
+    const o = seen.get(k);
+    assert.ok(o.near > 25 && o.far < 85, `${k} stays close to ${host}, clear of it: ${Math.round(o.near)} to ${Math.round(o.far)} away`);
+    assert.ok(o.side, `${k} stays on ${host}'s side of the lamp`);
+    assert.ok(o.turn < 1, `${k} doesn't circle ${host}: it turned ${o.turn.toFixed(2)} radians round it in three seconds`);
+    assert.ok(Math.hypot(m(k).x - 340, m(k).y - 330) > Math.hypot(m(host).x - 340, m(host).y - 330), `${k} is past ${host}, away from the lamp`);
+  }
+  assert.ok(Math.hypot(m('api/lead').x - m('api/scout').x, m('api/lead').y - m('api/scout').y) > 40, 'lead and scout fan out apart');
+  assert.deepStrictEqual([m('api/lead').size, m('api/scout').size], [SIZE.supervisor, SIZE.supervisor], 'grown to a supervisor\'s size');
+  assert.strictEqual(m('api/helper').size, SIZE.subagent, 'the agent lead started keeps its own size');
+  assert.ok(farthest('blog/b1', 'blog') < 90, 'another session\'s agent keeps circling its own moth (as a ghost)');
   card.toggleFocus('api');
-  play(5);
-  for (const k of ['api/lead', 'api/scout', 'api/helper']) assert.ok(!m(k).home && farthest(k, 'api') < 90, `${k} circles api again`);
-  assert.strictEqual(lead.size, SIZE.subagent, 'and shrinks back');
+  assert.ok(steps(60) < 12, 'and glide back');
+  play(4);
+  for (const k of ['api/lead', 'api/scout', 'api/helper']) assert.ok(farthest(k, 'api') < 90, `${k} circles api again`);
+  assert.strictEqual(m('api/lead').size, SIZE.subagent, 'and shrinks back');
 });
 
 test('a message naming an agent glows on its moths in focus mode, and plays nothing outside it', async () => {
@@ -107,28 +123,39 @@ test('in focus mode the lamp burns for the focused session alone, easing over an
   assert.ok(frame.cool > 0.95, `violet again once focus is off: ${frame.cool}`);
 });
 
-test('a message between an agent and the moth that started it runs along a strand between them, faded in and out', async () => {
-  const { card, messages, play, step, m } = await scene(RAW());
+test('in focus mode each focused agent hangs from a strand to the moth that started it, which carries its messages', async () => {
+  const { live, card, messages, play, step, m } = await scene(RAW());
   let t = play(4);
   messages.sendMessage('api', 'api/lead', t);
   play(4);
   assert.strictEqual(m('api/lead').thread, undefined, 'outside focus mode no strand is made');
+  const on = k => { const a = m(k).thread; return a?.getAttribute('visibility') === 'visible' ? Number(a.getAttribute('stroke-opacity')) : 0; };
   card.toggleFocus('api');
-  t = play(5);
-  // follows one message: the strand's opacity each frame, and where its gold pulse was
+  const rise = []; for (let i = 0; i < 60; i++) { t = step(); rise.push(on('api/lead')); }
+  assert.ok(rise.some(v => v > 0.2 && v < 0.8), `the strands fade in with focus mode: ${rise.slice(0, 10).map(v => v.toFixed(2))}`);
+  t = play(3);
+  for (const k of ['api/lead', 'api/scout', 'api/helper']) assert.ok(on(k) > 0.95, `${k} has its strand with no message running: ${on(k)}`);
+  assert.strictEqual(m('blog/b1').thread, undefined, 'another session\'s agent has none');
+  const helper = m('api/helper').thread.getAttribute('d'), [lx, ly] = [m('api/lead').x - 2 * m('api/lead').size, m('api/lead').y - 6 * m('api/lead').size];
+  assert.ok(helper.startsWith(`M${lx.toFixed(1)}`) || helper.includes(ly.toFixed(1)), `helper's strand starts at lead, which started it: ${helper.slice(0, 30)}`);
+  // follows one message: where its gold pulse was on the strand of `k`, frame by frame
   const follow = (from, to, k) => {
     messages.sendMessage(from, to, t);
-    const seen = [];
-    for (let i = 0; i < 5 * 60; i++) { t = step(); const a = m(k); seen.push({ on: Number(a.thread?.getAttribute('stroke-opacity') ?? 0), shown: a.thread?.getAttribute('visibility'), gold: a.gold?.at }); }
-    return seen;
+    const golds = [];
+    for (let i = 0; i < 5 * 60; i++) { t = step(); if (m(k).gold) golds.push(m(k).gold.at); assert.ok(on(k) > 0.95, 'the strand stays as it is while the message runs'); }
+    return golds;
   };
-  const lead = follow('api', 'api/lead', 'api/lead'), golds = lead.map(f => f.gold).filter(v => v !== undefined);
-  assert.ok(golds.length > 20 && golds[0] < 0.2 && golds.at(-1) > 0.8 && golds.every((v, i) => i === 0 || v > golds[i - 1]), 'the gold runs up lead\'s strand, from api to lead');
-  const peak = lead.findIndex(f => f.on > 0.95);
-  assert.ok(peak > 3 && lead.slice(0, peak).some(f => f.on > 0.2 && f.on < 0.8), 'the strand fades in rather than popping');
-  assert.ok(lead.at(-1).shown === 'hidden' && lead.some((f, i) => i > peak && f.on > 0.2 && f.on < 0.8), 'and fades back out after');
-  const helper = follow('api/helper', 'api/lead', 'api/helper'), down = helper.map(f => f.gold).filter(v => v !== undefined);
+  const up = follow('api', 'api/lead', 'api/lead');
+  assert.ok(up.length > 20 && up[0] < 0.2 && up.at(-1) > 0.8 && up.every((v, i) => i === 0 || v > up[i - 1]), 'the gold runs up lead\'s strand, from api to lead');
+  const down = follow('api/helper', 'api/lead', 'api/helper');
   assert.ok(down.length > 20 && down[0] > 0.8 && down.at(-1) < 0.2, 'agent to agent: the gold runs down helper\'s strand to lead');
+  live.raw = [{ ...RAW()[0], subagents: RAW()[0].subagents.filter(a => a.id !== 'scout') }, RAW()[1]];
+  (await import('../src/scene/state.ts')).sync();
+  const fall = []; for (let i = 0; i < 20 && m('api/scout'); i++) { step(); if (m('api/scout')) fall.push(on('api/scout')); }
+  assert.ok(fall.some(v => v > 0.2 && v < 0.8), `a leaving agent's strand fades out: ${fall.map(v => v.toFixed(2))}`);
+  card.toggleFocus('api');
+  const out = []; for (let i = 0; i < 60; i++) { step(); out.push(on('api/lead')); }
+  assert.ok(out.some(v => v > 0.2 && v < 0.8) && out.at(-1) === 0, `and they all fade out as focus mode ends: ${out.slice(0, 10).map(v => v.toFixed(2))}`);
 });
 
 test('a landed moth\'s line to its fireflies fades out and in as focus mode sends it up and lets it land', async () => {

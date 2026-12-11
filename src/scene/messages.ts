@@ -3,7 +3,7 @@
 // pulse carries it. The sender's moth glows softly gold, a gold pulse runs down its thread to the lantern, then up the
 // receiver's thread to its moth, which glows in turn. A moth sitting on the lantern has no thread out, so that leg is
 // skipped: the pulse just reaches the lantern, or leaves from it. Between a session and its agents the agents' strands to
-// the moths that started them carry it instead, faded in for the message.
+// the moths that started them carry it instead.
 // This only says, each frame, where the gold is: frame.ts draws it: the thread's dashes swelling gold where the pulse is, with a faint
 // halo of light (mothThread), and a touch of gold on the moths' wings in a soft warm halo (mothColour).
 
@@ -48,7 +48,7 @@ const rise = (u: number) => u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); // 0 t
  * whose moths go, fly off or fall asleep ends there, and so does every one in quiet hours. One with an agent at either end
  * plays only while focus mode is on for its session, where its agents fly as moths of their own (state.ts planFocus). */
 export function stepMessages(t: number) {
-  for (const m of live.moths.values()) { m.shine = 0; m.gold = null; if (m.parentId !== undefined) m.strandWant = false; }
+  for (const m of live.moths.values()) { m.shine = 0; m.gold = null; }
   for (let i = flights.length - 1; i >= 0; i--) {
     const f = flights[i];
     if (!f) continue;
@@ -63,9 +63,6 @@ export function stepMessages(t: number) {
     if (!b || !a && s < downAt || quiet() || f.of !== null && f.of !== live.focus || s > shineAt + SHINE) { flights.splice(i, 1); continue; }
     if (s < 0) continue;
     live.brisk = true; // it moves fast (frame.ts frameDue)
-    // the strands it runs along show for the whole message
-    if (ta?.parentId !== undefined) ta.strandWant = true;
-    if (tb?.parentId !== undefined) tb.strandWant = true;
     if (a) a.shine = Math.max(a.shine ?? 0, rise(s / SHINE));
     b.shine = Math.max(b.shine ?? 0, rise((s - shineAt) / SHINE));
     // along a thread `at` runs from the lantern (0) to the moth (1): down the sender's, then up the receiver's

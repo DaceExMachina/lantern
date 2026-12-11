@@ -292,7 +292,6 @@ interface MothBase {
 export interface SessionMoth extends MothBase {
   parentId?: undefined; thread: SVGPathElement; gilt: SVGPathElement[]; zone: Zone; flyZone?: Zone; cardAt?: CardAt;
   satellite?: string | null; spot?: Point; home?: Point; snooze?: boolean;
-  loop?: number; // how far round the ring its spot is, 0 to 1 from the bottom gap's left (state.ts sync); none for a satellite
   // which spot on its line it lands on, and the hop it landed from (frame.ts mothTarget)
   along?: number; perchKey?: string; hopSlot?: number | undefined;
   // its hover areas' spots, its thread's gradient, bow and pulses, and its fireflies' line
@@ -300,13 +299,12 @@ export interface SessionMoth extends MothBase {
   ticks?: number; pulse?: { at: number } | null;
   tieOn?: number; // how far its fireflies' line to its perch has faded in, 0 to 1 (frame.ts mothFireflies)
 }
-/** An agent's moth, orbiting its session's. In focus mode (state.ts planFocus) one its session started itself has a `home`
- * on the ring instead, at least supervisor size, and one an agent started (`by`, that agent's moth key) orbits that moth. */
+/** An agent's moth, orbiting its session's. In focus mode the focused session's agents gather instead, fanned out (`fan`,
+ * state.ts sync) just past the moth that started them: its session's, or `by`, the moth key of the agent that started it. */
 export interface AgentMoth extends MothBase {
-  parentId: string; a: number; r: number; speed: number; base: number; by?: string | undefined; home?: Point | undefined;
-  // its strand to the moth that started it, made the first time a message runs along it, and how far it has faded in (0 to 1)
-  // toward `strandWant`, which messages.ts sets while one does
-  thread?: SVGPathElement; gilt?: SVGPathElement[]; strand?: number; strandWant?: boolean;
+  parentId: string; a: number; r: number; speed: number; base: number; by?: string | undefined; fan?: number;
+  // its strand to the moth that started it, shown in focus mode (frame.ts agentStrand), and how far it has faded in, 0 to 1
+  thread?: SVGPathElement; gilt?: SVGPathElement[]; strand?: number;
 }
 export type Moth = SessionMoth | AgentMoth;
 
