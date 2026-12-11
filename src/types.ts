@@ -282,10 +282,6 @@ interface MothBase {
   shine?: number; // how strongly it glows gold for a message it sent or got, 0 to 1 (messages.ts)
   lit?: number; // how far a bookmark row pointing at its session has lit it, 0 to 1 (spot.ts)
   away?: number; // how far focus mode has stepped it back to a ghost moth, 0 to 1; only another session's moth steps back (frame.ts stepBack)
-  // its thread (a session's to the lantern, an agent's strand to the moth that started it): gradient, bow, the gold pulse's
-  // stretch on each of the `gilt` copies (frame.ts drawThread), and a message's gold pulse on it: where, from the far end
-  // (0) to the moth (1), and which way (messages.ts)
-  grad?: SVGLinearGradientElement; bowK?: number; giltGrads?: SVGLinearGradientElement[]; gold?: { at: number; dir: 1 | -1 } | null;
 }
 /** A session's moth. It wanders round its `home` (a spot on the ring, `spot`, or circling its parent's as a satellite),
  * lands on the lantern when its session waits, and is tied to the lantern by its thread. */
@@ -295,16 +291,16 @@ export interface SessionMoth extends MothBase {
   // which spot on its line it lands on, and the hop it landed from (frame.ts mothTarget)
   along?: number; perchKey?: string; hopSlot?: number | undefined;
   // its hover areas' spots, its thread's gradient, bow and pulses, and its fireflies' line
-  zx?: number; zy?: number; fx?: number; fy?: number; flyGrad?: SVGLinearGradientElement; flyLine?: SVGPathElement;
-  ticks?: number; pulse?: { at: number } | null;
+  zx?: number; zy?: number; fx?: number; fy?: number; grad?: SVGLinearGradientElement; flyGrad?: SVGLinearGradientElement; flyLine?: SVGPathElement;
+  bowK?: number; ticks?: number; pulse?: { at: number } | null;
+  giltGrads?: SVGLinearGradientElement[]; // the gold pulse's stretch on each of the `gilt` copies of its thread (frame.ts mothThread)
+  gold?: { at: number; dir: 1 | -1 } | null; // a message's gold pulse on its thread: where, from the lantern (0) to the moth (1), and which way (messages.ts)
   tieOn?: number; // how far its fireflies' line to its perch has faded in, 0 to 1 (frame.ts mothFireflies)
 }
 /** An agent's moth, orbiting its session's. In focus mode the focused session's agents gather instead, fanned out (`fan`,
  * state.ts sync) just past the moth that started them: its session's, or `by`, the moth key of the agent that started it. */
 export interface AgentMoth extends MothBase {
-  parentId: string; a: number; r: number; speed: number; base: number; by?: string | undefined; fan?: number;
-  // its strand to the moth that started it, shown in focus mode (frame.ts agentStrand), and how far it has faded in, 0 to 1
-  thread?: SVGPathElement; gilt?: SVGPathElement[]; strand?: number;
+  parentId: string; a: number; r: number; speed: number; base: number; by?: string | undefined; fan?: number; span?: number; turn?: number; // turn: how far its fan has turned round to fit the window (frame.ts mothTarget)
 }
 export type Moth = SessionMoth | AgentMoth;
 

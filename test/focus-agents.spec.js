@@ -69,13 +69,22 @@ test('focus mode gathers each agent just past the moth that started it, on its s
   assert.strictEqual(m('api/lead').size, SIZE.subagent, 'and shrinks back');
 });
 
-test('a message naming an agent glows on its moths in focus mode, and plays nothing outside it', async () => {
+test('a message naming an agent only glows, the sender then the receiver, in focus mode, and plays nothing outside it', async () => {
   const { live, card, play, m, messages } = await load();
   let t = play(4);
+  // whether either moth glowed fully, and over all the messages so far: whether any thread carried gold, and whether each
+  // receiver's glow peaked after its sender's
+  let gold = false, inOrder = true;
   const glow = (from, to) => {
     messages.sendMessage(from, to, t);
-    let a = 0, b = 0;
-    for (let i = 0; i < 4 * 60; i++) { t = play(1 / 60); a = Math.max(a, m(from)?.shine ?? 0); b = Math.max(b, m(to)?.shine ?? 0); }
+    let a = 0, b = 0, aAt = 0, bAt = 0;
+    for (let i = 0; i < 4 * 60; i++) {
+      t = play(1 / 60);
+      if ((m(from)?.shine ?? 0) > a) { a = m(from).shine; aAt = i; }
+      if ((m(to)?.shine ?? 0) > b) { b = m(to).shine; bAt = i; }
+      gold ||= [...live.moths.values()].some(x => x.gold);
+    }
+    if (a > 0.9 && b > 0.9) inOrder &&= aAt < bAt;
     return [a > 0.9, b > 0.9];
   };
   assert.deepStrictEqual(glow('api', 'api/lead'), [false, false], 'outside focus mode nothing plays');
@@ -85,6 +94,9 @@ test('a message naming an agent glows on its moths in focus mode, and plays noth
   assert.deepStrictEqual(glow('api', 'api/lead'), [true, true], 'the session to its agent');
   assert.deepStrictEqual(glow('api/helper', 'api/lead'), [true, true], 'an agent to the agent that started it');
   assert.deepStrictEqual(glow('blog/b1', 'blog'), [false, false], 'another session\'s agents stay quiet');
+  assert.ok(inOrder, 'the sender glows as it sends, then the receiver as it gets it');
+  assert.ok(!gold, 'no gold runs along any thread: there are only the glows');
+  assert.strictEqual(document.querySelectorAll('#threads path').length, 4 * 2, 'and no strands: just the two sessions\' threads (each with its three gold copies)');
   // an agent that just handed back is flying off: its report still glows home
   live.raw = RAW().map(s => s.id === 'api' ? { ...s, subagents: s.subagents.filter(a => a.id !== 'scout') } : s);
   (await import('../src/scene/state.ts')).sync();
@@ -123,41 +135,6 @@ test('in focus mode the lamp burns for the focused session alone, easing over an
   assert.ok(frame.cool > 0.95, `violet again once focus is off: ${frame.cool}`);
 });
 
-test('in focus mode each focused agent hangs from a strand to the moth that started it, which carries its messages', async () => {
-  const { live, card, messages, play, step, m } = await scene(RAW());
-  let t = play(4);
-  messages.sendMessage('api', 'api/lead', t);
-  play(4);
-  assert.strictEqual(m('api/lead').thread, undefined, 'outside focus mode no strand is made');
-  const on = k => { const a = m(k).thread; return a?.getAttribute('visibility') === 'visible' ? Number(a.getAttribute('stroke-opacity')) : 0; };
-  card.toggleFocus('api');
-  const rise = []; for (let i = 0; i < 60; i++) { t = step(); rise.push(on('api/lead')); }
-  assert.ok(rise.some(v => v > 0.2 && v < 0.8), `the strands fade in with focus mode: ${rise.slice(0, 10).map(v => v.toFixed(2))}`);
-  t = play(3);
-  for (const k of ['api/lead', 'api/scout', 'api/helper']) assert.ok(on(k) > 0.95, `${k} has its strand with no message running: ${on(k)}`);
-  assert.strictEqual(m('blog/b1').thread, undefined, 'another session\'s agent has none');
-  const helper = m('api/helper').thread.getAttribute('d'), [lx, ly] = [m('api/lead').x - 2 * m('api/lead').size, m('api/lead').y - 6 * m('api/lead').size];
-  assert.ok(helper.startsWith(`M${lx.toFixed(1)}`) || helper.includes(ly.toFixed(1)), `helper's strand starts at lead, which started it: ${helper.slice(0, 30)}`);
-  // follows one message: where its gold pulse was on the strand of `k`, frame by frame
-  const follow = (from, to, k) => {
-    messages.sendMessage(from, to, t);
-    const golds = [];
-    for (let i = 0; i < 5 * 60; i++) { t = step(); if (m(k).gold) golds.push(m(k).gold.at); assert.ok(on(k) > 0.95, 'the strand stays as it is while the message runs'); }
-    return golds;
-  };
-  const up = follow('api', 'api/lead', 'api/lead');
-  assert.ok(up.length > 20 && up[0] < 0.2 && up.at(-1) > 0.8 && up.every((v, i) => i === 0 || v > up[i - 1]), 'the gold runs up lead\'s strand, from api to lead');
-  const down = follow('api/helper', 'api/lead', 'api/helper');
-  assert.ok(down.length > 20 && down[0] > 0.8 && down.at(-1) < 0.2, 'agent to agent: the gold runs down helper\'s strand to lead');
-  live.raw = [{ ...RAW()[0], subagents: RAW()[0].subagents.filter(a => a.id !== 'scout') }, RAW()[1]];
-  (await import('../src/scene/state.ts')).sync();
-  const fall = []; for (let i = 0; i < 20 && m('api/scout'); i++) { step(); if (m('api/scout')) fall.push(on('api/scout')); }
-  assert.ok(fall.some(v => v > 0.2 && v < 0.8), `a leaving agent's strand fades out: ${fall.map(v => v.toFixed(2))}`);
-  card.toggleFocus('api');
-  const out = []; for (let i = 0; i < 60; i++) { step(); out.push(on('api/lead')); }
-  assert.ok(out.some(v => v > 0.2 && v < 0.8) && out.at(-1) === 0, `and they all fade out as focus mode ends: ${out.slice(0, 10).map(v => v.toFixed(2))}`);
-});
-
 test('a landed moth\'s line to its fireflies fades out and in as focus mode sends it up and lets it land', async () => {
   const { card, play, step, m } = await scene([{ id: 'api', state: 'working', subagents: [] }, { id: 'blog', state: 'waiting', waitingSince: Date.now(), subagents: [], github: [pr(2, 'failing')] }]);
   play(8);
@@ -190,4 +167,25 @@ test('in focus mode the review fireflies round the lamp circle at a fifth of the
   play(2);
   assert.ok(Math.abs(rate() - 1) < 0.01, 'and they\'re back at their own speeds');
   assert.strictEqual(live.focus, null);
+});
+
+test('in focus mode every agent stays on screen, clear of the edges and the drag strip, when its session sits near any edge', async () => {
+  const { card, play, m, live } = await scene(RAW());
+  const { VIEW, WING_REACH, roof } = await import('../src/scene/scene.ts');
+  play(2);
+  card.toggleFocus('api');
+  const [bx, by, bw, bh] = VIEW.box ?? [40, 20, 600, 600];
+  // the sessions' homes on the ring reach to within about 60 of the window's edges (scene.ts RING), and they drift by 30
+  for (const [edge, home] of [['right', [580, 320]], ['left', [100, 320]], ['top', [340, 70]], ['bottom', [340, 570]], ['top right', [560, 90]], ['bottom left', [110, 560]]]) {
+    m('api').home = home; m('api').spot = home;
+    play(12); // its moth flies over, and its agents after it
+    for (const k of ['api/lead', 'api/scout', 'api/helper']) {
+      const a = m(k), pad = WING_REACH * a.size * 0.6; // its target keeps its whole wing reach clear; the spring it flies on (settle) can overshoot by a few units
+      assert.ok(a.x > bx + pad && a.x < bx + bw - pad && a.y > roof() + pad && a.y < by + bh - pad, `${edge}: ${k} stays on screen: ${Math.round(a.x)}, ${Math.round(a.y)} (pad ${Math.round(pad)}, api ${Math.round(m("api").x)},${Math.round(m("api").y)}) in ${[bx, roof(), bx + bw, by + bh].map(Math.round)}`);
+      const host = k === 'api/helper' ? m('api/lead') : m('api');
+      assert.ok(Math.hypot(a.x - host.x, a.y - host.y) < 110, `${edge}: ${k} stays close to the moth that started it`);
+    }
+    assert.ok(Math.hypot(m('api/lead').x - m('api/scout').x, m('api/lead').y - m('api/scout').y) > 40, `${edge}: lead and scout stay fanned apart, not squeezed together against the edge: ${[m("api"), m("api/lead"), m("api/scout")].map(o => Math.round(o.x) + "," + Math.round(o.y)).join(" ")}`);
+  }
+  assert.strictEqual(live.focus, 'api');
 });

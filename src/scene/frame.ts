@@ -13,7 +13,7 @@ import { drawStale, ghostMoth, ghosts, settle } from './stale';
 import { hideCard, hoverZone, placeCard, toggleFocus, zones } from './card';
 import type { Light } from './background';
 import type { AgentMoth, FlyState, Moth, Point, ReviewTarget, Scorch, SessionMoth, Style, Vec3 } from '../types';
-import type { Wing } from './scene';
+import type { Box, Wing } from './scene';
 
 // ---- animation ---------------------------------------------------------------
 export let level = 0, cool = 0, sparkClock = 0, last = performance.now();
@@ -704,6 +704,15 @@ function stepFocus(dt: number) {
   if (Math.abs(focusOn - Math.round(focusOn)) < 0.002) focusOn = Math.round(focusOn); // settled, so it's all ghost, or off, exactly
   if (!focusOn) focusFor = null;
 }
+const FALLBACK_BOX: Box = [40, 20, 600, 600]; // the visible area before the page first lays out (fitView)
+// whether a fan `d` from x,y, round angle `a` and `span` either side of it, is inside the box (its ends and middle)
+const fits = (x: number, y: number, d: number, a: number, left: number, right: number, top: number, bottom: number) => {
+  const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
+  return px >= left && px <= right && py >= top && py <= bottom;
+};
+const fanFits = (x: number, y: number, d: number, a: number, span: number, left: number, right: number, top: number, bottom: number) =>
+  fits(x, y, d, a - span, left, right, top, bottom) && fits(x, y, d, a, left, right, top, bottom) && fits(x, y, d, a + span, left, right, top, bottom);
+const FAN_TURN = 0.13, FAN_TURNS = 48; // the step a fan turns by to fit the window (radians), and how many to try, half each way
 const FAN_REACH = 30; // how far an agent sits from the moth that started it in focus mode, per unit of their two sizes
 const FOCUS_PACE = 0.2; // how fast the review fireflies round the lamp circle in focus mode, as a share of their own speeds
 // an agent's size: in focus mode one its session started itself grows to a supervisor's
@@ -823,17 +832,30 @@ export function mothTarget(k: string, m: Moth, dt: number, s: number): Aim | nul
   }
   if (m.leaving) {
     // it flies straight out from the lantern to past the window's far corner, and goes only once its wings are clear of every edge
-    const ang = Math.atan2(m.y - CY, m.x - CX), [bx, by, bw, bh] = VIEW.box || [40, 20, 600, 600], far = Math.hypot(bw, bh) / 2 + 100;
+    const ang = Math.atan2(m.y - CY, m.x - CX), [bx, by, bw, bh] = VIEW.box ?? FALLBACK_BOX, far = Math.hypot(bw, bh) / 2 + 100;
     tx = CX + Math.cos(ang) * far; ty = CY + Math.sin(ang) * far; ease = 1.3;
     const pad = WING_REACH * m.size;
     if ((m.x < bx - pad || m.x > bx + bw + pad || m.y < by - pad || m.y > by + bh + pad) && !m.flies?.size) { dropMoth(k, m); return null; } // its fireflies drift off first
   } else if (parent && m.parentId !== undefined && live.focus === m.parentId) {
-    // In focus mode an agent gathers by the moth that started it (its session's, or the agent's that started it), on its far
-    // side from the lamp, fanned out with its siblings (fan, state.ts sync) and drifting gently in place, so its strand
-    // (agentStrand) stays short. Circling there, its strand would sweep round over the lamp side and the other agents.
+    // In focus mode an agent gathers by the moth that started it (its session's, or the agent's that started it), fanned
+    // out with its siblings (fan, state.ts sync) on that moth's far side from the lamp, and drifts gently in place, all
+    // inside the window, its wings clear of the edges and the drag strip. Where that side runs off the window (a moth near
+    // an edge or in a corner) the whole fan turns round, a step at a time either way, to the nearest way it all fits, and
+    // stays turned that way (turn) while it has to, so it doesn't swing over to the other side and back as its moth
+    // drifts. What still doesn't fit (a big family in a corner) squeezes in against the edges.
     const by = m.by ? live.moths.get(m.by) : undefined, host = by && !by.leaving ? by : parent;
-    const a = Math.atan2(host.y - CY, host.x - CX) + (m.fan ?? 0), d = FAN_REACH * (host.size + m.size);
-    tx = host.x + Math.cos(a) * d + Math.sin(s * 0.5 + m.phase) * 8; ty = host.y + Math.sin(a) * d + Math.cos(s * 0.4 + m.phase) * 6;
+    const d = FAN_REACH * (host.size + m.size), [bx, by0, bw, bh] = VIEW.box ?? FALLBACK_BOX, pad = WING_REACH * m.size;
+    const left = bx + pad, right = bx + bw - pad, top = roof() + pad, bottom = by0 + bh - pad;
+    const out = Math.atan2(host.y - CY, host.x - CX), span = m.span ?? 0, from = fanFits(host.x, host.y, d, out, span, left, right, top, bottom) ? 0 : m.turn ?? 0;
+    let turn = 0;
+    for (let k = 0; k <= FAN_TURNS; k++) {
+      const t = from + (k & 1 ? 1 : -1) * (k + 1 >> 1) * FAN_TURN;
+      if (fanFits(host.x, host.y, d, out + t, span, left, right, top, bottom)) { turn = t; break; }
+    }
+    const b = out + (m.turn = turn);
+    const a = b + (m.fan ?? 0);
+    tx = Math.min(right, Math.max(left, host.x + Math.cos(a) * d + Math.sin(s * 0.5 + m.phase) * 8));
+    ty = Math.min(bottom, Math.max(top, host.y + Math.sin(a) * d + Math.cos(s * 0.4 + m.phase) * 6));
     ease = 3;
   } else if (parent && m.parentId !== undefined) {
     // subagents circle their own session's moth
@@ -887,8 +909,9 @@ export function mothTarget(k: string, m: Moth, dt: number, s: number): Aim | nul
 
 export function dropMoth(k: string, m: Moth) {
   m.g.remove(); m.zz?.forEach(t => t.remove());
-  m.thread?.remove(); m.gilt?.forEach(g => g.remove()); m.giltGrads?.forEach(g => g.remove()); m.grad?.remove();
-  if (m.parentId === undefined) { zones.delete(m.zone); if (m.flyZone) zones.delete(m.flyZone); m.flyGrad?.remove(); m.flyLine?.remove(); }
+  if (m.parentId === undefined) {
+    m.thread?.remove(); m.gilt?.forEach(g => g.remove()); m.giltGrads?.forEach(g => g.remove()); zones.delete(m.zone); if (m.flyZone) zones.delete(m.flyZone); m.grad?.remove(); m.flyGrad?.remove(); m.flyLine?.remove();
+  }
   live.moths.delete(k);
   if (live.hovered === m) hideCard();
 }
@@ -1147,7 +1170,7 @@ export const bowed = (ax: number, ay: number, bx: number, by: number, m: { bowK?
 };
 // Each session moth's thread (threadEnds). Satellites fly untethered.
 function mothThread(m: Moth, dt: number, s: number) {
-  if (m.parentId !== undefined) return agentStrand(m, dt, s);
+  if (m.parentId !== undefined) return; // agents fly untethered
   const orbit = m.satellite ? live.moths.get(m.satellite) : undefined;
   if (m.thread) m.thread.style.display = orbit && !orbit.leaving ? 'none' : '';
   if (!m.thread || orbit && !orbit.leaving || !m.perch) return;
@@ -1178,40 +1201,15 @@ function mothThread(m: Moth, dt: number, s: number) {
     lit = mix(base, pal('core'), glow);
     if (m.pulse.at >= 1) m.pulse = null;
   }
-  drawThread(m, m.thread, m.gilt, ax, ay, bx, by, s, at, lit, glow, base);
-}
-// In focus mode, each of the focused session's agents hangs from a strand to the moth that started it (the session's, or
-// the agent's that started it), which carries their messages' gold pulses (messages.ts). It fades in over about half a
-// second, as moths step back, when focus mode turns on or the agent appears, and out when either ends. Made the first
-// time it's needed, and kept, hidden, from then on.
-function agentStrand(m: AgentMoth, dt: number, s: number) {
-  const on = m.strand = (m.strand ?? 0) + ((m.parentId === live.focus && !m.leaving ? 1 : 0) - (m.strand ?? 0)) * Math.min(1, dt * 5);
-  if (!m.thread || !m.gilt) {
-    if (on < 0.01) return;
-    m.thread = el('path'); m.gilt = [el('path'), el('path'), el('path')];
-    $('threads', SVGGElement).append(m.thread, ...m.gilt);
-  }
-  const shown = on >= 0.01, host = (m.by ? live.moths.get(m.by) : undefined) ?? live.moths.get(m.parentId);
-  put(m.thread, 'visibility', shown && host ? 'visible' : 'hidden');
-  if (!shown || !host) { for (const g of m.gilt) put(g, 'd', ''); return; }
-  // from wing joint to wing joint (2,6 from each moth's position)
-  const ax = host.x - 2 * host.size, ay = host.y - 6 * host.size, bx = m.x - 2 * m.size, by = m.y - 6 * m.size;
-  put(m.thread, 'stroke-opacity', on.toFixed(2));
-  put(m.thread, 'd', bowed(ax, ay, bx, by, m, s, threadBow));
-  const base = mix(pal('thread'), COOL.thread, m.cool);
-  drawThread(m, m.thread, m.gilt, ax, ay, bx, by, s, -1, base, 0, base);
-}
-// A thread's gradient from its far end (a) to its moth (b), see-through at both ends, with a passing band of light: a tool
-// call's pulse (`at`, `lit`, `glow`) or, while it runs, a message's gold pulse (messages.ts), which takes the band, heading
-// along the thread with a tail behind it, and swells its dashes there: three copies of the thread, each a step thicker,
-// dashed and marching in step with it, show only over a stretch round the pulse that narrows toward its head, so the dashes
-// thicken in steps to the head and taper off behind. A faint halo of light hugs that stretch, drawn by the background shader.
-function drawThread(m: Moth, thread: SVGPathElement, gilt: SVGPathElement[], ax: number, ay: number, bx: number, by: number, s: number, at: number, lit: string, glow: number, base: string) {
-  const gold = m.gold, d = thread.getAttribute('d') ?? '';
+  // A message's gold pulse (messages.ts) takes the band while it runs, heading along the thread with a tail behind it, and
+  // its dashes swell there: three copies of the thread, each a step thicker, dashed and marching in step with it, show only
+  // over a stretch round the pulse that narrows toward its head, so the dashes thicken in steps to the head and taper off
+  // behind. A faint halo of light hugs that stretch, drawn by the background shader.
+  const gold = m.gold, d = m.thread.getAttribute('d') ?? '';
   if (gold) {
     at = gold.at; lit = GOLD; glow = 1;
     if (!m.giltGrads) {
-      m.giltGrads = gilt.map(g => {
+      m.giltGrads = m.gilt.map(g => {
         const grad = el('linearGradient', { id: `thread-${++pulseIds}`, gradientUnits: 'userSpaceOnUse' });
         for (let i = 0; i < 4; i++) grad.append(el('stop', { 'stop-color': GOLD }));
         $('threads', SVGGElement).append(grad);
@@ -1220,7 +1218,7 @@ function drawThread(m: Moth, thread: SVGPathElement, gilt: SVGPathElement[], ax:
       });
     }
     m.giltGrads.forEach((grad, k) => {
-      const g = nth(gilt, k), f = 1 - k / 3, back = at - gold.dir * SWELL_TAIL * f, ahead = at + gold.dir * SWELL_HEAD * f;
+      const g = nth(m.gilt, k), f = 1 - k / 3, back = at - gold.dir * SWELL_TAIL * f, ahead = at + gold.dir * SWELL_HEAD * f;
       const lo = Math.min(back, ahead), hi = Math.max(back, ahead), edge = 0.03;
       put(g, 'd', d); put(g, 'stroke-width', (1.5 + goldLook.width * (k + 1) / 3).toFixed(2));
       put(grad, 'x1', ax.toFixed(1)); put(grad, 'y1', ay.toFixed(1)); put(grad, 'x2', bx.toFixed(1)); put(grad, 'y2', by.toFixed(1));
@@ -1235,12 +1233,12 @@ function drawThread(m: Moth, thread: SVGPathElement, gilt: SVGPathElement[], ax:
       const q = Math.min(1, Math.max(0, at - gold.dir * (SWELL_TAIL * (1 - j / 10) - SWELL_HEAD * j / 10))), u = 1 - q;
       addFlyLight(u * u * ax + 2 * u * q * cx + q * q * bx, u * u * ay + 2 * u * q * cy + q * q * by, FIREFLY_BLOOM * 0.6, -goldLook.aura * 0.3 * Math.min(1, j / 3, (10 - j) / 2 + 0.5), GOLD);
     }
-  } else for (const g of gilt) put(g, 'd', '');
+  } else for (const g of m.gilt) put(g, 'd', '');
   if (!m.grad) {
     m.grad = el('linearGradient', { id: `thread-${++pulseIds}`, gradientUnits: 'userSpaceOnUse' });
     for (let i = 0; i <= 16; i++) m.grad.append(el('stop', { offset: i / 16 }));
     $('threads', SVGGElement).append(m.grad);
-    put(thread, 'stroke', `url(#${m.grad.id})`);
+    put(m.thread, 'stroke', `url(#${m.grad.id})`);
   }
   put(m.grad, 'x1', ax.toFixed(1)); put(m.grad, 'y1', ay.toFixed(1)); put(m.grad, 'x2', bx.toFixed(1)); put(m.grad, 'y2', by.toFixed(1));
   [...m.grad.children].forEach((st, i) => {

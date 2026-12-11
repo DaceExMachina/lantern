@@ -56,7 +56,8 @@ export function sync() {
       if (am.parentId !== undefined) am.by = a.parent && agentIds.has(a.parent) ? s.id + '/' + a.parent : undefined;
     }
     // where each agent sits in the fan its siblings make by the moth that started them in focus mode (frame.ts mothTarget):
-    // its angle off the line out from the lamp, the fan at most 2.4 radians wide, so it stays on that moth's far side
+    // its angle off the line out from the lamp, and half the fan's width (`span`), at most 1.2 radians, so it stays on
+    // that moth's far side
     const kids = new Map<string, AgentMoth[]>();
     for (const a of s.subagents) {
       const am = live.moths.get(s.id + '/' + a.id);
@@ -64,7 +65,8 @@ export function sync() {
     }
     for (const list of kids.values()) {
       list.sort((a, b) => a.key < b.key ? -1 : 1); // the same fan in every window
-      list.forEach((am, k) => { am.fan = (k - (list.length - 1) / 2) * Math.min(0.75, 2.4 / Math.max(1, list.length - 1)); });
+      const step = Math.min(0.75, 2.4 / Math.max(1, list.length - 1));
+      list.forEach((am, k) => { am.fan = (k - (list.length - 1) / 2) * step; am.span = (list.length - 1) / 2 * step; });
     }
   }
   for (const [k, m] of live.moths) if (!kept.has(k)) m.leaving = true;

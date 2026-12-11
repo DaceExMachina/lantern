@@ -2,8 +2,8 @@
 // (SendMessage, or an agent's report reaching whoever started it, which the server passes on as `event: message`), a gold
 // pulse carries it. The sender's moth glows softly gold, a gold pulse runs down its thread to the lantern, then up the
 // receiver's thread to its moth, which glows in turn. A moth sitting on the lantern has no thread out, so that leg is
-// skipped: the pulse just reaches the lantern, or leaves from it. Between a session and its agents the agents' strands to
-// the moths that started them carry it instead.
+// skipped: the pulse just reaches the lantern, or leaves from it. Between a session and its agents, or two agents, only the
+// glows play.
 // This only says, each frame, where the gold is: frame.ts draws it: the thread's dashes swelling gold where the pulse is, with a faint
 // halo of light (mothThread), and a touch of gold on the moths' wings in a soft warm halo (mothColour).
 
@@ -39,27 +39,23 @@ export const sendMessage = (from: string, to: string, at = performance.now()) =>
 const awake = (m: Moth | undefined) => m && (!m.leaving || m.parentId !== undefined) && !(m.wasLanded && m.session?.snoozed) ? m : undefined;
 // its thread to the lantern, when that reaches out to it: one landed on the lantern or circling another moth has none
 const threaded = (m: Moth) => m.parentId === undefined && !m.wasLanded && !m.satellite ? m : undefined;
-// Between a session and its agents a message runs along the agents' strands instead (frame.ts agentStrand): down the
-// sender's to the moth that started it, then up the receiver's from the moth that started that. A session has no strand.
-const strand = (m: Moth) => m.parentId !== undefined ? m : undefined;
 const rise = (u: number) => u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u); // 0 to 1 and back over a glow
 
 /** Where every message's gold is at frame time `t` (ms), on the moths (`shine`) and their threads (`gold`). A message
  * whose moths go, fly off or fall asleep ends there, and so does every one in quiet hours. One with an agent at either end
- * plays only while focus mode is on for its session, where its agents fly as moths of their own (state.ts planFocus). */
+ * plays only while focus mode is on for its session, where its agents gather by the moths that started them (frame.ts). */
 export function stepMessages(t: number) {
-  for (const m of live.moths.values()) { m.shine = 0; m.gold = null; }
+  for (const m of live.moths.values()) { m.shine = 0; if (m.parentId === undefined) m.gold = null; }
   for (let i = flights.length - 1; i >= 0; i--) {
     const f = flights[i];
     if (!f) continue;
-    const a = awake(live.moths.get(f.from)), b = awake(live.moths.get(f.to)), leg = f.of === null ? threaded : strand;
-    const ta = a && leg(a), tb = b && leg(b);
+    // one with an agent at either end has no thread to run along: only its glows play
+    const a = awake(live.moths.get(f.from)), b = awake(live.moths.get(f.to)), ta = f.of === null && a && threaded(a), tb = f.of === null && b && threaded(b);
     // the timeline, in seconds: the sender's glow, the leg down its thread (from halfway through the glow), the leg up the
     // receiver's, then the receiver's glow (starting a little before the pulse gets there)
     const s = (t - f.at) / 1000 * goldLook.speed, down = f.down ??= ta ? LEG : 0, up = tb ? LEG : 0;
     const downAt = SHINE / 2, upAt = downAt + down, shineAt = Math.max(0, upAt + up - 0.15);
-    // the sender need only last until the pulse sets off: an agent flying off as it reports can be gone, its strand with it,
-    // before its session glows
+    // the sender need only last until the pulse sets off: an agent flying off as it reports can be gone before its session glows
     if (!b || !a && s < downAt || quiet() || f.of !== null && f.of !== live.focus || s > shineAt + SHINE) { flights.splice(i, 1); continue; }
     if (s < 0) continue;
     live.brisk = true; // it moves fast (frame.ts frameDue)
