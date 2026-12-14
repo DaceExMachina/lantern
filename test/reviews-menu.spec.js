@@ -308,16 +308,16 @@ describe('the detail panel', () => {
     assert.ok(!panel().querySelector('p a'), 'no askUrl: no link');
   });
 
-  test('findings can be ticked and posted as one review: blockers and majors start ticked, the button counts them, and what went out is marked posted', async () => {
+  test('findings can be ticked and posted as one review: every unposted finding starts ticked, the button counts them, and what went out is marked posted', async () => {
     const findings = [{ severity: 'nit', title: 'Typo' }, { severity: 'blocker', file: 'a.ts', line: 3, title: 'Race' }, { severity: 'major', title: 'No file' }, { severity: 'minor', title: 'Naming' }];
     desk([rec(1, { findings })]);
     store.review = rec(1).url; await nextTick();
     const boxes = () => [...panel().querySelectorAll('.findings input')], go = () => panel().querySelector('.actions .primary');
-    assert.deepStrictEqual(boxes().map(b => b.checked), [true, true, false, false], 'worst first: blocker and major ticked, minor and nit not');
-    assert.deepStrictEqual([go().textContent, go().disabled], ['Post 2 as your review', false]);
+    assert.deepStrictEqual(boxes().map(b => b.checked), [true, true, true, true], 'worst first: every severity starts ticked, minor and nit too');
+    assert.deepStrictEqual([go().textContent, go().disabled], ['Post 4 as your review', false]);
     assert.strictEqual(panel().querySelector('.actions').lastElementChild, go().parentElement, 'in the actions row, at the far right');
     boxes()[2].click(); await nextTick();
-    assert.strictEqual(go().textContent, 'Post 3 as your review');
+    assert.strictEqual(go().textContent, 'Post 3 as your review', 'unticking the minor');
     for (const b of boxes().filter(b => b.checked)) { b.click(); await nextTick(); } // a click at a time, as a person does
     assert.ok(!go(), 'nothing ticked: no button at all');
     boxes()[0].click(); await nextTick(); boxes()[3].click(); await nextTick();
@@ -333,8 +333,8 @@ describe('the detail panel', () => {
     assert.strictEqual(panel().querySelector('.send a').href, 'https://github.com/o/app/pull/1#pullrequestreview-5');
     desk([rec(1, { findings, posted: 'https://github.com/o/app/pull/1#pullrequestreview-5', sent: { head: 'h', findings: [0, 1] } })]); await nextTick();
     assert.deepStrictEqual([boxes().length, [...panel().querySelectorAll('.findings input:disabled')].map(c => c.getAttribute('aria-label'))], [4, ['Already posted', 'Already posted']], 'sent ones are marked, not offered');
-    assert.deepStrictEqual(boxes().filter(b => !b.disabled).map(b => b.checked), [true, false], 'only the unsent two can be ticked');
-    assert.strictEqual(go().textContent, 'Post 1 as your review', 'the unsent major is ticked again');
+    assert.deepStrictEqual(boxes().filter(b => !b.disabled).map(b => b.checked), [true, true], 'only the unsent two can be ticked, both starting ticked');
+    assert.strictEqual(go().textContent, 'Post 2 as your review', 'the unsent major and minor are ticked again');
     desk([rec(1, { findings, head: 'h2', sent: { head: 'h', findings: [0, 1] } })]); await nextTick();
     assert.strictEqual(boxes().length, 4, 'new commits: everything is offered again');
   });

@@ -36,11 +36,11 @@ const sha256 = async (s: string) => [...new Uint8Array(await crypto.subtle.diges
 watch(findings, async fs => { hashes.value = new Map(await Promise.all([...new Set(fs.flatMap(({ f }) => f.file ? [f.file] : []))].map(async f => [f, await sha256(f)] as const))); }, { immediate: true });
 const lineUrl = (f: Finding) => { const h = f.file ? hashes.value.get(f.file) : undefined; return h && rec.value ? `${rec.value.url}/files#diff-${h}${/^\d+$/.test(String(f.line ?? '')) ? `R${f.line}` : ''}` : undefined; }; // a range or other text line shows, unanchored
 
-// Posting: the findings I tick go up as one review. Blockers and majors start ticked; ones already posted on this head are marked and not offered again.
+// Posting: the findings I tick go up as one review. Every finding starts ticked; ones already posted on this head are marked and not offered again.
 const sent = computed(() => new Set(rec.value?.sent?.head === (rec.value?.head ?? '') ? rec.value?.sent?.findings : []));
 const checked = ref(new Set<number>());
 watch(() => `${rec.value?.url}|${rec.value?.head}|${[...sent.value]}`, () => {
-  checked.value = new Set(findings.value.filter(({ f, i }) => !sent.value.has(i) && ['blocker', 'major'].includes(f.severity)).map(({ i }) => i));
+  checked.value = new Set(findings.value.filter(({ i }) => !sent.value.has(i)).map(({ i }) => i));
 }, { immediate: true });
 const working = ref(false);
 const result = ref<{ url: string } | { error: string } | null>(null);
