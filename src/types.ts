@@ -76,7 +76,7 @@ export interface DeskRecord {
   requestedBy?: string | undefined; at?: string | undefined; summary?: string | undefined; findings: Finding[]; ask?: string | undefined; askUrl?: string | undefined; draft?: string | undefined;
   closed?: 'merged' | 'closed' | undefined; // how the PR ended, once it has (the desk's `closed.state`)
   fullPanel: boolean; activity: Activity[]; lastActivity?: string | undefined; posted?: string | undefined;
-  sent?: Sent | undefined; // which findings I posted as a review, on which head (written by the server's /desk/post)
+  sent?: Sent | undefined; // which findings I posted as a review, on which head (written by the review desk when it posts them)
 }
 export interface Sent { head: string; findings: number[] }
 /** The desk event: its records, newest first, and the inbox session (the desk's own, when one has claimed lantern-pr's inbox). */
