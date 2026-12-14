@@ -2,7 +2,7 @@
 // A session on the hover card, or (dock) in the pinned sidebar. Hovered (compact), just the header, one line of what it's
 // doing or wants, a count of its work, and a hint at the moth's clicks. Otherwise in full: the whole prompt, agents open, in the sidebar every PR listed until
 // that pin's own toggle (kept with the pin) turns them into chips; the card only ever shows chips. The header opens the session (shift-click snoozes, as on its moth), its
-// pill cycles the snooze as a right-click on the moth does, its focus button (on the card) steps every other moth back until pressed again or Escape (frame.ts), its bookmark lists it in the bookmarks dropdown (BookmarksMenu), and its pin pins it to the sidebar; the header stays put and the
+// pill cycles the snooze as a right-click on the moth does, its focus button (on the card: spectacles, lit in the accent while on; lenses filled the way the bookmark fills read as a mask at 18px) steps every other moth back until pressed again or Escape (frame.ts), its bookmark lists it in the bookmarks dropdown (BookmarksMenu), and its pin pins it to the sidebar; the header stays put and the
 // body below scrolls when the card would be taller than the window. The top of the body is what it wants from me (a state
 // line only where it says more than the pill, its questions, its "You:" message as a quote), then the work in its tray:
 // agents (the first AGENT_CAP, until "more" lists the rest; all of them in the sidebar), side sessions (each with its own CPU and RAM), PRs.
@@ -17,7 +17,6 @@ import { useLanternStore } from '../stores/lantern';
 import type { Session } from '../types';
 import AgentRow from './AgentRow.vue';
 import BookmarkToggle from './BookmarkToggle.vue';
-import FocusIcon from './FocusIcon.vue';
 import GoArrow from './GoArrow.vue';
 import PrBlock from './PrBlock.vue';
 import StatsFoot from './StatsFoot.vue';
@@ -56,7 +55,7 @@ const toggleList = () => store.setPins(store.pinned.map(p => p.id === props.s.id
 </script>
 
 <template>
-  <h3><button class="open" title="Open this session" @click="openSession(s.id, $event.shiftKey)"><span class="face name"><i class="sw" :style="{ background: tint }"></i><span class="nm" :title="name">{{ name }}</span><GoArrow v-if="!compact" /></span></button><button :class="['chip', pillClass(s)]" :title="next" :aria-label="`${pillWord(s)}: ${next.toLowerCase()}`" @click="cycleSnooze(s.id)"><span class="face">{{ pillWord(s) }}</span></button><button v-if="live && !dock" :class="['focus', { on: focused }]" :aria-label="focused ? `Stop focusing on ${name}` : `Focus on ${name}`" :aria-pressed="focused" :title="focused ? 'Stop focusing' : 'Focus: step the other moths back'" @click="toggleFocus(s.id)"><span class="face"><FocusIcon :on="focused" /></span></button><BookmarkToggle v-if="live" :id="s.id" :name /><button v-if="dock || store.pinnable" :class="['pin', { on: pin }]" :aria-label="pin ? `Unpin ${name}` : `Pin ${name} to the sidebar`" :title="pin ? 'Unpin' : 'Pin to the sidebar'" @click="store.togglePin(s.id)"><span class="face"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M10 1l5 5-2 1-3 3 .5 3.5L9 15l-3-3-4 4-1-1 4-4-3-3 1.5-1.5L7 7l3-3z"/></svg></span></button></h3>
+  <h3><button class="open" title="Open this session" @click="openSession(s.id, $event.shiftKey)"><span class="face name"><i class="sw" :style="{ background: tint }"></i><span class="nm" :title="name">{{ name }}</span><GoArrow v-if="!compact" /></span></button><button :class="['chip', pillClass(s)]" :title="next" :aria-label="`${pillWord(s)}: ${next.toLowerCase()}`" @click="cycleSnooze(s.id)"><span class="face">{{ pillWord(s) }}</span></button><button v-if="live && !dock" :class="['focus', { on: focused }]" :aria-label="focused ? `Stop focusing on ${name}` : `Focus on ${name}`" :aria-pressed="focused" :title="focused ? 'Stop focusing' : 'Focus: step the other moths back'" @click="toggleFocus(s.id)"><span class="face"><svg viewBox="0 -3 18 14" width="18" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"><circle cx="3.95" cy="3.98" r="3.37"/><circle cx="14.05" cy="3.98" r="3.37"/><path d="M7.3 3.4C7.3-.37 10.7-.37 10.7 3.4M2.16 3.5A1.85 1.85 0 0 1 3.79 2.13M12.26 3.5A1.85 1.85 0 0 1 13.89 2.13"/></svg></span></button><BookmarkToggle v-if="live" :id="s.id" :name /><button v-if="dock || store.pinnable" :class="['pin', { on: pin }]" :aria-label="pin ? `Unpin ${name}` : `Pin ${name} to the sidebar`" :title="pin ? 'Unpin' : 'Pin to the sidebar'" @click="store.togglePin(s.id)"><span class="face"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M10 1l5 5-2 1-3 3 .5 3.5L9 15l-3-3-4 4-1-1 4-4-3-3 1.5-1.5L7 7l3-3z"/></svg></span></button></h3>
   <template v-if="compact">
     <div v-if="gist" class="gist">{{ gist }}</div>
     <StatsFoot :id="s.id" :text="counts" :use compact />
