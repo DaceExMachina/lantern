@@ -20,11 +20,15 @@ export const QUIET_FOREVER = 8.64e15; // quietUntil for quiet hours with no end 
 // quiet hours) or, while it waits, needing me.
 export const restOf = (s: Session) => s.snoozed ? 'snoozed' : s.state === 'waiting' ? 'need' : '';
 
+// the dev panel's focus-agents demo (frame.ts), on this page only: sync shows it with the server's sessions
+export const demo: { session: Session | null } = { session: null };
+
 export function sync() {
+  const raw = demo.session ? [...live.raw, demo.session] : live.raw;
   // A side session whose parent is still alive reports back to that session, not to me: when its turn ends it keeps
   // orbiting (like agents do) and doesn't count as needing me.
-  const alive = new Set(live.raw.map(s => s.id));
-  const base = live.raw.map(s => s.state === 'waiting' && s.parent && alive.has(s.parent) ? { ...s, state: 'paused', reported: true } : s);
+  const alive = new Set(raw.map(s => s.id));
+  const base = raw.map(s => s.state === 'waiting' && s.parent && alive.has(s.parent) ? { ...s, state: 'paused', reported: true } : s);
   sessions = quiet() ? base.map(s => s.state === 'waiting' && !s.snoozed ? { ...s, snoozed: true, quiet: true } : s) : base;
   $('quiet').classList.toggle('on', quiet());
   const kept = new Set(), shown = AMBIENT ? [] : sessions; // the ambient view only needs the sessions for the glow's colour
@@ -42,12 +46,27 @@ export function sync() {
     const snooze = !!s.snoozed && !s.quiet;
     if (m.snooze === false && snooze) m.puff = performance.now() / 1000;
     m.snooze = snooze;
+    const agentIds = new Set(s.subagents.map(a => a.id));
     for (const a of s.subagents) {
       const k = s.id + '/' + a.id;
       kept.add(k);
       let am = live.moths.get(k);
       if (!am) live.moths.set(k, am = makeSubMoth(k, s.id, live.supervisor.test(a.type ?? '') ? SIZE.supervisor : SIZE.subagent));
       am.session = s; am.leaving = false;
+      if (am.parentId !== undefined) am.by = a.parent && agentIds.has(a.parent) ? s.id + '/' + a.parent : undefined;
+    }
+    // where each agent sits in the fan its siblings make by the moth that started them in focus mode (frame.ts mothTarget):
+    // its angle off the line out from the lamp, and half the fan's width (`span`), at most 1.2 radians, so it stays on
+    // that moth's far side
+    const kids = new Map<string, AgentMoth[]>();
+    for (const a of s.subagents) {
+      const am = live.moths.get(s.id + '/' + a.id);
+      if (am?.parentId !== undefined) kids.set(am.by ?? s.id, [...kids.get(am.by ?? s.id) ?? [], am]);
+    }
+    for (const list of kids.values()) {
+      list.sort((a, b) => a.key < b.key ? -1 : 1); // the same fan in every window
+      const step = Math.min(0.75, 2.4 / Math.max(1, list.length - 1));
+      list.forEach((am, k) => { am.fan = (k - (list.length - 1) / 2) * step; am.span = (list.length - 1) / 2 * step; });
     }
   }
   for (const [k, m] of live.moths) if (!kept.has(k)) m.leaving = true;
@@ -124,7 +143,7 @@ function makeSessionMoth(key: string): SessionMoth {
 
 function makeSubMoth(key: string, parentId: string, size: number): AgentMoth {
   const p: Moth | undefined = live.moths.get(parentId), rand = seeded(hash(key));
-  return ({ ...mothNode(), key, size, parentId, x: p?.x ?? CX, y: p?.y ?? CY, a: rand() * 6.28,
+  return ({ ...mothNode(), key, size, base: size, parentId, x: p?.x ?? CX, y: p?.y ?? CY, a: rand() * 6.28,
     r: (size === SIZE.supervisor ? 54 : 38) + rand() * 14,
     speed: (1.1 + rand()) * (rand() < 0.5 ? -1 : 1) / size ** 0.5,
     phase: rand() * 10, cool: 0, leaving: false });

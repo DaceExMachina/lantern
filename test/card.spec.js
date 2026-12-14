@@ -523,8 +523,11 @@ test('the focus button left of the bookmark turns focus mode on for the session,
   const btn = async () => (await show(session({}))).querySelector('h3 .focus');
   assert.strictEqual((await btn()).nextElementSibling?.className, 'mark', 'just left of the bookmark');
   assert.deepStrictEqual([(await btn()).getAttribute('aria-pressed'), (await btn()).title], ['false', 'Focus: step the other moths back']);
+  const ink = async () => getComputedStyle((await btn()).querySelector('.face')).color;
+  assert.deepStrictEqual([await ink(), (await btn()).querySelectorAll('svg circle').length], ['#6B5C88', 2], 'the spectacles, in faint ink');
   (await btn()).click();
   assert.strictEqual(live.focus, 's1');
+  assert.strictEqual(await ink(), '#7B5CFF', 'lit in the accent while focused');
   assert.deepStrictEqual([(await btn()).getAttribute('aria-pressed'), (await btn()).classList.contains('on'), (await btn()).title], ['true', true, 'Stop focusing']);
   (await btn()).click();
   assert.deepStrictEqual([live.focus, (await btn()).getAttribute('aria-pressed')], [null, 'false']);

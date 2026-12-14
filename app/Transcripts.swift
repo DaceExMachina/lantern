@@ -423,6 +423,7 @@ func liveSubagents(_ dir: String, modelled: Set<String> = []) -> Ordered<JSON> {
         if let m = agentModel(f, first: !modelled.contains(agent)) { a["model"] = m }
         if let data = FileManager.default.contents(atPath: "\(dir)/subagents/agent-\(agent).meta.json"), let j = parse(data) as? JSON {
             a["type"] = or(j["agentType"], ""); a["description"] = or(j["description"], "")
+            a["parent"] = j["parentAgentId"] as? String
         }
         agents[agent] = a
     }
@@ -513,6 +514,7 @@ extension LanternServer {
                             a["last"] = max(last, (seen["last"] as? Double) ?? 0)
                             // the model it's on now: about 1 in 200 agents switch mid-run
                             if let m = seen["model"], str(a["model"]) != str(m) { a["model"] = m; changed = true }
+                            if a["parent"] == nil, let p = seen["parent"] { a["parent"] = p; changed = true } // its meta came after the hooks' tries
                             kept[aid] = a
                         }
                         else if now() - last < AGENT_CHECK_MS { kept[aid] = a }
@@ -541,6 +543,7 @@ extension LanternServer {
                 if let meta {
                     a["description"] = or(meta["description"], "")
                     if !truthy(a["type"]) { a["type"] = or(meta["agentType"], "") }
+                    a["parent"] = meta["parentAgentId"] as? String // the agent that started it; none for the session's own
                 }
                 if let model { a["model"] = model }
                 if NSDictionary(dictionary: a).isEqual(to: was) { return } // another try that found nothing new

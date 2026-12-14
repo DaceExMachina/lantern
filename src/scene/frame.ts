@@ -4,16 +4,16 @@ import { live } from './live';
 import { $, AMBIENT, byId, nth, CHAIN, CX, CY, FLAME_BASE, FLAME_STRETCH, HEAT_COLUMN, LANTERN_SPAN, PLUME, SINGE_REL, SMOKE, SMOKERS, SMOKE_REL, TRAIL, VIEW, WING_REACH, WING_SIDE, WING_UP, caster, cross, dot, facesFlame, flightFrame, lerp3, pathOf, ringPoint, ringPolar, roof, SIZE, stretch, unit, wing3d } from './scene';
 import { devButton, devSlider, devToggle } from '../dev';
 import { COOL, FACET_TONES, GUST, HOP, LAG, MOTH_CALL, MOTH_IDLE, MOTH_SINGED, WARM, bakeCutouts, drawHang, fakeFlame, fakeLamp, flickerFollow, hash, mix, paperBounce, paperSoft, paperWind, perchAt, seeded, style, sway, tintFor, wobble } from './lanterns';
-import { el, hoverArea, quiet, sessionMoth, sessions } from './state';
+import { demo, el, hoverArea, quiet, sessionMoth, sessions, sync } from './state';
 import { DUST_DEBUG, REMOTE, bgScale, drawBackground, dust, dustData, farDust, remoteLight } from './background';
 import { FIREFLY_BLOOM, FLY, addFlyLight, byUrgency, dimLights, lampVary, lanternFlies, offBoard, swarm, wispLights } from './fireflies';
-import { GOLD, goldLook, stepMessages } from './messages';
+import { GOLD, goldLook, sendMessage, stepMessages } from './messages';
 import { DULL, bloomColour, fadeAt, flyFadeAt, greyAt, haloAt, stepLit, stepSpot, turnDown } from './spot';
 import { drawStale, ghostMoth, ghosts, settle } from './stale';
 import { hideCard, hoverZone, placeCard, toggleFocus, zones } from './card';
 import type { Light } from './background';
-import type { FlyState, Moth, Point, ReviewTarget, Scorch, SessionMoth, Style, Vec3 } from '../types';
-import type { Wing } from './scene';
+import type { AgentMoth, FlyState, Moth, Point, ReviewTarget, Scorch, SessionMoth, Style, Vec3 } from '../types';
+import type { Box, Wing } from './scene';
 
 // ---- animation ---------------------------------------------------------------
 export let level = 0, cool = 0, sparkClock = 0, last = performance.now();
@@ -176,8 +176,13 @@ export function frame(t: number) {
   fitView(); // the scene's size, should it have changed (above)
   const elapsed = Math.max(0, (t - last) / 1000), dt = Math.min(0.05, elapsed); last = t; // never negative: a first timestamp before `last` would run the physics backwards
   const s = t / 1000;
-  const working = sessions.filter(x => x.state === 'working' || x.state === 'paused').length; // agents still busy count too
-  const calling = fakeLamp === 'live' ? sessions.some(x => x.state === 'waiting' && !x.snoozed) : fakeLamp === 'violet'; // fakeLamp: lanterns.ts
+  // the sessions it burns for: in focus mode only the focused one, so the flame eases over to its state and back after
+  let working = 0, waiting = false;
+  for (const x of sessions) if (!live.focus || x.id === live.focus) {
+    if (x.state === 'working' || x.state === 'paused') working++; // agents still busy count too
+    if (x.state === 'waiting' && !x.snoozed) waiting = true;
+  }
+  const calling = fakeLamp === 'live' ? waiting : fakeLamp === 'violet'; // fakeLamp: lanterns.ts
   level = fakeFlame ?? level + (Math.min(working, 5) / 5 - level) * dt * 1.5; // 5+ working is "fully lit"; fakeFlame: lanterns.ts, ?flame=
   cool += ((calling ? 1 : 0) - cool) * dt * 2;
   // the flame's size (ember-small when idle) and its slow violet pulse (its flicker comes from its own height, stepFlame) while someone needs me
@@ -195,10 +200,12 @@ export function frame(t: number) {
   drawHeat(s, flame);
   if (style.shine && !AMBIENT) drawLeaves(s); // the second screen hides the lantern, as drawShine does
   stepFocus(dt);
+  lampVary.pace = 1 - (1 - FOCUS_PACE) * focusOn; // the review fireflies round the lamp slow right down in focus mode
   if (!AMBIENT) { const n = live.flyLightN; swarm(lanternFlies, new Map(offBoard(live.reviewsOn ? live.reviews : [], live.raw, live.staleOn ? live.stalePRs : []).map(r => [r.url, r])), lightAt(), [125, 170], dt, Date.now(), lampVary); dimLights(n, flyFadeAt(0)); wispLights(n, focusOn); reviewZones(); } // a third while a bookmark's hovered (spot.ts), wisps in focus mode
   stepMessages(t); // where messages' gold pulses are, for the moths and threads below
   for (const [k, m] of live.moths) {
     m.away = awayOf(m);
+    if (m.parentId !== undefined) m.size = agentSize(m);
     const aim = mothTarget(k, m, dt, s);
     if (!aim) continue; // it flew off and is gone
     if (m.parentId === undefined) { mothFireflies(m, dt, s); if (m.zone) mothZones(m, aim.needsMe); }
@@ -687,8 +694,9 @@ export function scorchStep(m: Pick<Moth, 'key' | 'session' | 'size' | 'scorch'> 
 // ---- moths -------------------------------------------------------------------
 // Focus mode (live.focus, card.ts toggleFocus): every other session's moth steps back as a ghost moth (stale.ts), drifting by
 // its home and never landing, its fireflies and the lamp's review fireflies as wisps, none of them hoverable, so the focused
-// moth is the only one on the lantern. Agents step back with their session: the focused one's keep flying. It eases in and
-// out (focusOn) for the session it was last on (focusFor), so turning it off brings them back the way they went.
+// moth is the only one on the lantern. Agents step back with their session: the focused one's own gather by the moths that
+// started them (mothTarget). It eases in and out (focusOn) for the session it was last on (focusFor), so turning it off brings them
+// back the way they went.
 let focusOn = 0, focusFor: string | null = null;
 function stepFocus(dt: number) {
   if (live.focus) focusFor = live.focus;
@@ -696,12 +704,43 @@ function stepFocus(dt: number) {
   if (Math.abs(focusOn - Math.round(focusOn)) < 0.002) focusOn = Math.round(focusOn); // settled, so it's all ghost, or off, exactly
   if (!focusOn) focusFor = null;
 }
+const FALLBACK_BOX: Box = [40, 20, 600, 600]; // the visible area before the page first lays out (fitView)
+// whether a fan `d` from x,y, round angle `a` and `span` either side of it, is inside the box (its ends and middle)
+const fits = (x: number, y: number, d: number, a: number, left: number, right: number, top: number, bottom: number) => {
+  const px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
+  return px >= left && px <= right && py >= top && py <= bottom;
+};
+const fanFits = (x: number, y: number, d: number, a: number, span: number, left: number, right: number, top: number, bottom: number) =>
+  fits(x, y, d, a - span, left, right, top, bottom) && fits(x, y, d, a, left, right, top, bottom) && fits(x, y, d, a + span, left, right, top, bottom);
+const FAN_TURN = 0.13, FAN_TURNS = 48; // the step a fan turns by to fit the window (radians), and how many to try, half each way
+const FAN_REACH = 30; // how far an agent sits from the moth that started it in focus mode, per unit of their two sizes
+const FOCUS_PACE = 0.2; // how fast the review fireflies round the lamp circle in focus mode, as a share of their own speeds
+// an agent's size: in focus mode one its session started itself grows to a supervisor's
+const agentSize = (m: AgentMoth) => m.parentId === focusFor && !m.by ? m.base + Math.max(0, SIZE.supervisor - m.base) * focusOn : m.base;
 // the dev panel's way in without a card: each press focuses the next session's moth, and off after the last
 devButton('Demo', 'focus mode', 'Focus mode on the next session moth in turn (off after the last), as its card\'s focus button does', () => {
   const ids = [...live.moths.values()].flatMap(m => m.parentId === undefined && !m.satellite && !m.leaving ? [m.key] : []);
   const next = ids[ids.indexOf(live.focus ?? '') + 1];
   const id = next ?? live.focus; // the next one, or the last again to turn it off
   if (id) toggleFocus(id);
+});
+// The dev panel's focus mode with agents, on this page only: a made-up session, focused, with two agents of its own (one with
+// an agent of its own) and a message going round them every two and a half seconds. Again to end it.
+const DEMO = 'demo-focus';
+let demoTalk: ReturnType<typeof setInterval> | undefined;
+devButton('Demo', 'focus with agents', 'A made-up session in focus mode, with two agents (one with its own agent) messaging each other (this page only); again to end it', () => {
+  clearInterval(demoTalk);
+  if (demo.session) { demo.session = null; if (live.focus === DEMO) toggleFocus(DEMO); sync(); return; }
+  demo.session = { id: DEMO, state: 'working', title: 'Demo: focus mode with agents', activity: 'Planning the demo', subagents: [
+    { id: 'lead', type: 'opus-implement', description: 'Demo lead agent' },
+    { id: 'scout', type: 'Explore', description: 'Demo scout agent' },
+    { id: 'helper', type: 'sonnet-implement', description: 'Demo helper the lead started', parent: 'lead' },
+  ] };
+  sync();
+  if (live.focus !== DEMO) toggleFocus(DEMO);
+  const k = (a: string) => `${DEMO}/${a}`, route: [string, string][] = [[DEMO, k('lead')], [k('lead'), k('helper')], [k('helper'), k('lead')], [k('scout'), DEMO]];
+  let i = 0;
+  demoTalk = setInterval(() => { const r = nth(route, i++ % route.length); sendMessage(r[0], r[1]); }, 2500);
 });
 // the focused session's own moth, or one of its side sessions
 const inFocus = (m: Moth, id: string) => m.parentId === undefined && (m.key === id || m.satellite === id);
@@ -793,10 +832,31 @@ export function mothTarget(k: string, m: Moth, dt: number, s: number): Aim | nul
   }
   if (m.leaving) {
     // it flies straight out from the lantern to past the window's far corner, and goes only once its wings are clear of every edge
-    const ang = Math.atan2(m.y - CY, m.x - CX), [bx, by, bw, bh] = VIEW.box || [40, 20, 600, 600], far = Math.hypot(bw, bh) / 2 + 100;
+    const ang = Math.atan2(m.y - CY, m.x - CX), [bx, by, bw, bh] = VIEW.box ?? FALLBACK_BOX, far = Math.hypot(bw, bh) / 2 + 100;
     tx = CX + Math.cos(ang) * far; ty = CY + Math.sin(ang) * far; ease = 1.3;
     const pad = WING_REACH * m.size;
     if ((m.x < bx - pad || m.x > bx + bw + pad || m.y < by - pad || m.y > by + bh + pad) && !m.flies?.size) { dropMoth(k, m); return null; } // its fireflies drift off first
+  } else if (parent && m.parentId !== undefined && live.focus === m.parentId) {
+    // In focus mode an agent gathers by the moth that started it (its session's, or the agent's that started it), fanned
+    // out with its siblings (fan, state.ts sync) on that moth's far side from the lamp, and drifts gently in place, all
+    // inside the window, its wings clear of the edges and the drag strip. Where that side runs off the window (a moth near
+    // an edge or in a corner) the whole fan turns round, a step at a time either way, to the nearest way it all fits, and
+    // stays turned that way (turn) while it has to, so it doesn't swing over to the other side and back as its moth
+    // drifts. What still doesn't fit (a big family in a corner) squeezes in against the edges.
+    const by = m.by ? live.moths.get(m.by) : undefined, host = by && !by.leaving ? by : parent;
+    const d = FAN_REACH * (host.size + m.size), [bx, by0, bw, bh] = VIEW.box ?? FALLBACK_BOX, pad = WING_REACH * m.size;
+    const left = bx + pad, right = bx + bw - pad, top = roof() + pad, bottom = by0 + bh - pad;
+    const out = Math.atan2(host.y - CY, host.x - CX), span = m.span ?? 0, from = fanFits(host.x, host.y, d, out, span, left, right, top, bottom) ? 0 : m.turn ?? 0;
+    let turn = 0;
+    for (let k = 0; k <= FAN_TURNS; k++) {
+      const t = from + (k & 1 ? 1 : -1) * (k + 1 >> 1) * FAN_TURN;
+      if (fanFits(host.x, host.y, d, out + t, span, left, right, top, bottom)) { turn = t; break; }
+    }
+    const b = out + (m.turn = turn);
+    const a = b + (m.fan ?? 0);
+    tx = Math.min(right, Math.max(left, host.x + Math.cos(a) * d + Math.sin(s * 0.5 + m.phase) * 8));
+    ty = Math.min(bottom, Math.max(top, host.y + Math.sin(a) * d + Math.cos(s * 0.4 + m.phase) * 6));
+    ease = 3;
   } else if (parent && m.parentId !== undefined) {
     // subagents circle their own session's moth
     m.a += m.speed * dt;
@@ -879,7 +939,10 @@ export function mothFireflies(m: SessionMoth, dt: number, s: number) {
   const tie = [...flies.values()].find(f => !f.leave); // the oldest firefly: it eases in to the swarm's middle, where the line starts (f.near)
   const tied = !!m.wasLanded && !!tie;
   for (const f of flies.values()) f.near = tied && f === tie;
-  if (tied && m.perch) {
+  // it fades in and out over about half a second, as moths step back in focus mode, so a moth landing or taking off (all
+  // of them at once as focus mode turns on or off) doesn't pop it; while fading out it keeps following the moth
+  const on = m.tieOn = (m.tieOn ?? 0) + ((tied ? 1 : 0) - (m.tieOn ?? 0)) * Math.min(1, dt * 5);
+  if (on > 0.005 && m.perch) {
     // it ends level with the wings' joint (2,6 from the moth's position), but on the line to the perch, so a hop or the
     // flight in doesn't swing it over a neighbour's
     const [hx, hy] = home, [px, py] = rot(m.perch[0], m.perch[1]), ax = px - hx, ay = py - hy;
@@ -888,7 +951,7 @@ export function mothFireflies(m: SessionMoth, dt: number, s: number) {
     if (m.flyGrad) { put(m.flyGrad, 'x1', hx.toFixed(1)); put(m.flyGrad, 'y1', hy.toFixed(1)); put(m.flyGrad, 'x2', jx.toFixed(1)); put(m.flyGrad, 'y2', jy.toFixed(1)); }
     put(m.flyLine, 'd', bowed(hx, hy, jx, jy, m, s, threadBow));
   }
-  put(m.flyLine, 'opacity', tied ? 0.2 : 0);
+  put(m.flyLine, 'opacity', on > 0.005 ? (0.2 * on).toFixed(3) : 0);
 }
 
 // Each firefly circling the lantern for a review request has a hover area on it, showing the PR's card; a double click opens the PR.
