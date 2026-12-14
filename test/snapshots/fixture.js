@@ -149,7 +149,23 @@
     async () => { page.$('stats').showPopover(); await new Promise(r => realSetTimeout(r, 100)); }, snap('stats'), () => { page.$('stats').hidePopover(); },
     async () => { await page.openRecap(6); }, snap('recap'), () => { page.$('recap').hidePopover(); },
     () => { page.enterZone(page.live.moths.get('sess-alpha').zone); }, run(0.1), snap('card-hover'),
-    expand('sess-alpha'), snap('card'), () => { page.hideCard(); },
+    expand('sess-alpha'), () => { // the card's header on one line: each item's ink centred on the title's cap height, within half a pixel
+      const h3 = page.$('card').querySelector('h3'), mid = r => (r.top + r.bottom) / 2;
+      const textMid = (el, letter) => { // where a letter's ink centres, from the text's baseline and its font's metrics
+        const probe = el.appendChild(document.createElement('span')), c = document.createElement('canvas').getContext('2d'), st = getComputedStyle(el);
+        probe.style.cssText = 'display: inline-block; width: 0; height: 0'; const base = probe.getBoundingClientRect().bottom; probe.remove();
+        c.font = `${st.fontWeight} ${st.fontSize} ${st.fontFamily}`; return base - c.measureText(letter).actualBoundingBoxAscent / 2;
+      };
+      const ink = svg => { // its shapes, each widened by half its stroke, on screen
+        const ys = [...svg.querySelectorAll('path, circle')].flatMap(s => { const b = s.getBBox(), m = s.getScreenCTM(), w = parseFloat(getComputedStyle(s).strokeWidth) / 2;
+          return [m.d * (b.y - w) + m.f, m.d * (b.y + b.height + w) + m.f]; });
+        return (Math.min(...ys) + Math.max(...ys)) / 2;
+      };
+      const line = textMid(h3.querySelector('.nm'), 'H'), chip = h3.querySelector('.chip .face');
+      const items = [['dot', mid(h3.querySelector('.sw').getBoundingClientRect())], ['chip', mid(chip.getBoundingClientRect())], ['chip text', textMid(chip, 'x')],
+        ...[...h3.querySelectorAll('svg')].map(svg => [svg.closest('button, .go').className, ink(svg)])];
+      for (const [k, v] of items) if (Math.abs(v - line) > 0.5) errs.push(`the card header's ${k} centres ${(v - line).toFixed(2)}px off the title's line`);
+    }, snap('card'), () => { page.hideCard(); },
     expand('sess-bravo'), snap('card-multi'), () => { page.hideCard(); }, // PRs in two repos
     () => { page.toggleDevPanel(); }, snap('dev'),
     // last, because it changes settings the scenes above rely on: the menu with other settings, accounts connected, the home-grown
