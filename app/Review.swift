@@ -6,7 +6,8 @@ import Network
 /// One read from GitHub as one account: an API path in, a status and JSON out.
 typealias GitHubGet = (_ path: String) -> (status: Int, json: Any?) // an object, or a list (pull files)
 
-/// A finding the page can show: it needs a severity and a title, like the page's own parser (so both count the same findings).
+/// A finding the page can show: it needs a severity and a title, like the page's own parser. Findings are counted by their place in the
+/// desk's file, the ones that can't be shown included, so the page, /desk/post, the desk and its `sent` all mean the same finding by an index.
 func validFinding(_ f: Any) -> Bool { (f as? JSON).map { $0["severity"] is String && $0["title"] is String } ?? false }
 
 extension LanternServer {
@@ -33,11 +34,12 @@ extension LanternServer {
     func postDesk(_ c: NWConnection, _ body: JSON?) {
         let fail = { (status: Int, error: String) in self.respond(c, status, "application/json", Data(jsonText(["error": error]).utf8)) }
         guard let url = body?["url"] as? String, url.hasPrefix("https://github.com/"), let given = body?["findings"] as? [Int], !given.isEmpty, Set(given).count == given.count,
-              body?["note"] == nil || body?["note"] is String
+              (body?["note"] as? String ?? "").count <= 4000, body?["note"] == nil || body?["note"] is String
         else { return fail(400, "That isn't something to post.") }
         guard let record = desk.first(where: { str($0["url"]) == url }) else { return fail(404, "The desk has no notes on that PR.") }
         let head = record["head"] as? String ?? ""
-        guard given.allSatisfy({ (record["findings"] as? [JSON] ?? []).indices.contains($0) }) else { return fail(400, "That finding isn't in the desk's notes.") }
+        let all = record["findings"] as? [Any] ?? []
+        guard given.allSatisfy({ all.indices.contains($0) && validFinding(all[$0]) }) else { return fail(400, "That finding isn't in the desk's notes.") }
         guard head == body?["head"] as? String ?? "" else { return fail(409, "The desk has new notes on this PR. Look again before posting.") }
         guard !PR_STREAM.isEmpty, let to = URL(string: PR_STREAM)?.deletingLastPathComponent().appendingPathComponent("desk-post-findings").absoluteString
         else { return fail(502, "lantern-pr is off, so the desk can't be asked.") }
@@ -170,7 +172,7 @@ extension LanternServer {
         guard let url = body?["url"] as? String, let record = desk.first(where: { str($0["url"]) == url }), let repo = record["repo"] as? String, let pr = record["pr"] as? Int,
               Re("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").test(repo), let head = record["head"] as? String, Re("^[0-9a-f]{7,40}$").test(head)
         else { return respond(c, 404) }
-        let findings = record["findings"] as? [JSON] ?? [], files = codeCache, patchKey = "\(repo)#\(pr)@\(head)", cachedPatches = patchCache[patchKey]
+        let findings = (record["findings"] as? [Any] ?? []).map { $0 as? JSON ?? [:] }, files = codeCache, patchKey = "\(repo)#\(pr)@\(head)", cachedPatches = patchCache[patchKey]
         let tokens = accounts.items, cwds = sessions.items.map { str($0.1["cwd"]) }.filter { !$0.isEmpty }
         DispatchQueue.global().async {
             lazy var calls = self.githubCalls(tokens: tokens, cwds: cwds)

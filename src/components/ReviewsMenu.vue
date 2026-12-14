@@ -30,7 +30,7 @@ const rows = computed((): Row[] => {
   return [...asked, ...open].sort((a, b) => store.reviewPriority(a.url) - store.reviewPriority(b.url));
 });
 // where the desk stands, at the end of the row: its findings by severity once ready, or its status
-const counts = (d: DeskRecord) => [...SEVERITIES, 'other'].map(s => [s, d.findings.filter(f => f.severity === s || s === 'other' && !SEVERITIES.includes(f.severity)).length] as const).filter(([, n]) => n);
+const counts = (d: DeskRecord) => [...SEVERITIES, 'other'].map(s => [s, d.findings.filter(f => f && (f.severity === s || s === 'other' && !SEVERITIES.includes(f.severity))).length] as const).filter(([, n]) => n);
 // the desk hasn't finished an audit (queued or auditing) and its PR is still open: the row says so, loudly, and nothing in it is ready for me yet
 const working = (d?: DeskRecord) => !!d && (d.status === 'queued' || d.status === 'auditing');
 const word = (x: Row) => x.need ? NEED[x.need] || x.need : x.rec?.kind === 'mention' ? 'mention' : '';
@@ -81,7 +81,7 @@ const tip = (e: Event, x: Row) => { const el = e.currentTarget; if (el instanceo
               <span v-if="r.rec && r.rec.kind === 'review'" class="desk">
                 <span v-if="working(r.rec)" class="working"><i></i>{{ r.rec.status === 'queued' ? 'Queued' : 'Reviewing…' }}</span>
                 <span v-else-if="r.rec.status !== 'ready'" :class="r.rec.status">{{ r.rec.status }}</span>
-                <template v-else-if="r.rec.findings.length"><span v-for="[s, n] in counts(r.rec)" :key="s" :class="['sev', s]" :title="`${n} ${s}${n > 1 ? 's' : ''}`"><i></i>{{ n }}<span class="sr">{{ ` ${s}` }}</span></span></template>
+                <template v-else-if="r.rec.findings.some(Boolean)"><span v-for="[s, n] in counts(r.rec)" :key="s" :class="['sev', s]" :title="`${n} ${s}${n > 1 ? 's' : ''}`"><i></i>{{ n }}<span class="sr">{{ ` ${s}` }}</span></span></template>
                 <span v-else class="clean">clean</span>
               </span>
             </span>

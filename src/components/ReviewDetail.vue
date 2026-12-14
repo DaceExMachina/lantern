@@ -23,7 +23,7 @@ const opened = ref<number | null>(null);
 const code = shallowRef<(Code | null)[]>([]); // per finding, in the record's order, once a finding has been opened (below)
 const request = computed(() => store.reviews.find(r => r.url === store.review));
 // each finding with its place in the record (which is how the server knows which ones to post, and what a link's #finding-<i> means) and its code
-const findings = computed(() => (rec.value?.findings ?? []).map((f, i) => ({ f, i, c: code.value[i] ?? null })).sort((a, b) => rank(a.f) - rank(b.f)));
+const findings = computed(() => (rec.value?.findings ?? []).flatMap((f, i) => f ? [{ f, i, c: code.value[i] ?? null }] : []).sort((a, b) => rank(a.f) - rank(b.f)));
 const rank = (f: Finding) => { const i = SEVERITIES.indexOf(f.severity); return i < 0 ? SEVERITIES.length : i; };
 const activity = computed(() => [...rec.value?.activity ?? []].sort((a, b) => b.at.localeCompare(a.at)));
 const when = (at: string) => `${ago(store.now - Date.parse(at))} ago`;
@@ -45,25 +45,32 @@ watch(() => `${rec.value?.url}|${rec.value?.head}|${[...sent.value]}`, () => {
 const note = ref('');
 const result = ref<{ url: string } | { error: string } | null>(null);
 watch(() => `${rec.value?.url}|${rec.value?.head}`, () => { result.value = null; });
-// From the click until the desk writes the record's `posted` or `sent`, the button says it's sending; then the review's link shows.
-const stamp = computed(() => `${rec.value?.posted}|${JSON.stringify(rec.value?.sent)}`);
-const waiting = ref<{ url: string; stamp: string } | null>(null);
+// From the click the button says it's sending, until the desk writes a new `posted` (the review's link shows) or `postError` (its reason
+// shows), or DESK_WAIT passes with neither, which says so and offers the button again.
+const DESK_WAIT = 3 * 60_000;
+const waiting = shallowRef<{ url: string; posted: string | undefined; postError: string | undefined; timer: ReturnType<typeof setTimeout> } | null>(null);
 const sending = computed(() => waiting.value !== null && waiting.value.url === rec.value?.url);
-watch(stamp, now => {
-  if (!sending.value || now === waiting.value?.stamp) return;
+const answered = (shown: { url: string } | { error: string } | null) => {
+  if (waiting.value) clearTimeout(waiting.value.timer);
   waiting.value = null;
-  result.value = rec.value?.posted ? { url: rec.value.posted } : null;
+  result.value = shown;
+};
+watch(() => [rec.value?.posted, rec.value?.postError], ([posted, postError]) => {
+  if (!sending.value) return;
+  if (posted && posted !== waiting.value?.posted) answered({ url: posted });
+  else if (postError && postError !== waiting.value?.postError) answered({ error: postError });
 });
+onBeforeUnmount(() => { if (waiting.value) clearTimeout(waiting.value.timer); });
 async function send(r: DeskRecord) {
-  waiting.value = { url: r.url, stamp: stamp.value };
+  const timer = setTimeout(() => { if (waiting.value?.timer === timer) answered(sending.value ? { error: 'The desk hasn\'t answered yet.' } : null); }, DESK_WAIT);
+  waiting.value = { url: r.url, posted: r.posted, postError: r.postError, timer };
   result.value = null;
   try {
     const res = await post('/desk/post', { url: r.url, head: r.head ?? '', findings: [...checked.value].sort((a, b) => a - b), note: note.value.trim() });
     if (res.ok) { note.value = ''; return; }
     const answer: unknown = await res.json();
-    result.value = { error: isRecord(answer) && isString(answer['error']) ? answer['error'] : 'Lantern could not ask the desk.' };
-  } catch { result.value = { error: 'Lantern could not reach its server.' }; }
-  waiting.value = null;
+    answered({ error: isRecord(answer) && isString(answer['error']) ? answer['error'] : 'Lantern could not ask the desk.' });
+  } catch { answered({ error: 'Lantern could not reach its server.' }); }
 }
 
 const copied = ref(false);
@@ -79,7 +86,7 @@ watch(() => opened.value !== null && rec.value ? `${rec.value.url}|${rec.value.h
   if (!key || key === codeFor || !r) return;
   codeFor = key;
   code.value = [];
-  if (!r.head || !r.findings.some(f => f.file)) return;
+  if (!r.head || !r.findings.some(f => f?.file)) return;
   try {
     const answer = await post('/desk/code', { url: r.url });
     const got = answer.ok ? parseCode(await answer.json()) : [];
@@ -207,7 +214,7 @@ const dismiss = (r: DeskRecord) => { store.dismissReview(r); close(); };
       </ul>
     </template>
 
-    <input v-if="checked.size" v-model="note" class="ask-note" type="text" :disabled="sending" placeholder="A note for the desk (optional)" aria-label="A note for the desk">
+    <input v-if="checked.size" v-model="note" class="ask-note" type="text" maxlength="4000" :disabled="sending" placeholder="A note for the desk (optional)" aria-label="A note for the desk">
     <div class="actions">
       <a class="link" :href="rec.url" target="_blank" rel="noopener">Open on GitHub</a>
       <button v-if="desk" class="link" title="Bring up the review desk's session" @click="post('/focus', { id: desk })">Talk it over</button>

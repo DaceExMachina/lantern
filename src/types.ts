@@ -73,10 +73,11 @@ export interface Finding { severity: string; title: string; file?: string | unde
 export interface Activity { at: string; author: string; url?: string | undefined; excerpt?: string | undefined; mine: boolean }
 export interface DeskRecord {
   url: string; repo: string; pr: number; kind: string; status: string; head?: string | undefined; title?: string | undefined; author?: string | undefined;
-  requestedBy?: string | undefined; at?: string | undefined; summary?: string | undefined; findings: Finding[]; ask?: string | undefined; askUrl?: string | undefined; draft?: string | undefined;
+  requestedBy?: string | undefined; at?: string | undefined; summary?: string | undefined; findings: (Finding | null)[]; ask?: string | undefined; askUrl?: string | undefined; draft?: string | undefined;
   closed?: 'merged' | 'closed' | undefined; // how the PR ended, once it has (the desk's `closed.state`)
   fullPanel: boolean; activity: Activity[]; lastActivity?: string | undefined; posted?: string | undefined;
   sent?: Sent | undefined; // which findings I posted as a review, on which head (written by the review desk when it posts them)
+  postError?: string | undefined; // why the desk didn't post what I asked it to, when it says
 }
 export interface Sent { head: string; findings: number[] }
 /** The desk event: its records, newest first, and the inbox session (the desk's own, when one has claimed lantern-pr's inbox). */
@@ -86,11 +87,12 @@ export interface Desk { records: DeskRecord[]; inbox: string | null }
 const strOf = (o: Record<string, unknown>, k: string) => { const v = o[k]; return isString(v) ? v : undefined; };
 const FINDING_KEYS = ['severity', 'title', 'file', 'line', 'detail', 'explanation'];
 const EXPLANATION_MAX = 20_000; // characters: a few paragraphs fit many times over; a runaway file doesn't
-const finding = (x: unknown): Finding[] => {
-  if (!isRecord(x) || !isString(x['severity']) || !isString(x['title'])) return [];
+// A finding that can't be shown stays as null, so a finding's place here is its place in the desk's file (what /desk/post, `sent` and #finding-<i> count by).
+const finding = (x: unknown): Finding | null => {
+  if (!isRecord(x) || !isString(x['severity']) || !isString(x['title'])) return null;
   const line = x['line'];
   const extra = Object.entries(x).flatMap(([k, v]): [string, string][] => !FINDING_KEYS.includes(k) && (isString(v) || isNumber(v)) ? [[k, String(v)]] : []);
-  return [{ severity: x['severity'].toLowerCase(), title: x['title'], file: strOf(x, 'file'), line: isNumber(line) || isString(line) ? line : undefined, detail: strOf(x, 'detail'), explanation: strOf(x, 'explanation')?.slice(0, EXPLANATION_MAX), extra }];
+  return { severity: x['severity'].toLowerCase(), title: x['title'], file: strOf(x, 'file'), line: isNumber(line) || isString(line) ? line : undefined, detail: strOf(x, 'detail'), explanation: strOf(x, 'explanation')?.slice(0, EXPLANATION_MAX), extra };
 };
 const post = (x: unknown): Activity[] => isRecord(x) && isString(x['at'])
   ? [{ at: x['at'], author: strOf(x, 'author') ?? 'someone', url: strOf(x, 'url'), excerpt: strOf(x, 'excerpt'), mine: x['mine'] === true || x['mine'] === 'true' }] : [];
@@ -103,8 +105,8 @@ export function parseDeskRecord(x: unknown): DeskRecord | null {
   const s = (k: string) => strOf(x, k);
   return {
     url, repo, pr, kind, status, head: s('head'), title: s('title'), author: s('author'), requestedBy: s('requestedBy'), at: s('at'), summary: s('summary'),
-    findings: Array.isArray(findings) ? findings.flatMap(finding) : [], ask: s('ask'), askUrl: s('askUrl'), closed: closedState(x['closed']), draft: s('draft'), fullPanel: x['fullPanel'] === true,
-    activity: Array.isArray(activity) ? activity.flatMap(post) : [], lastActivity: s('lastActivity'), posted: s('posted'), sent: sent(x['sent']),
+    findings: Array.isArray(findings) ? findings.map(finding) : [], ask: s('ask'), askUrl: s('askUrl'), closed: closedState(x['closed']), draft: s('draft'), fullPanel: x['fullPanel'] === true,
+    activity: Array.isArray(activity) ? activity.flatMap(post) : [], lastActivity: s('lastActivity'), posted: s('posted'), sent: sent(x['sent']), postError: s('postError'),
   };
 }
 export const parseDesk = (x: unknown): Desk => isRecord(x)

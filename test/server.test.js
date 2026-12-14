@@ -3523,7 +3523,7 @@ const deskRecord = { repo: 'o/app', pr: 1, title: 'T', kind: 'review', status: '
   { severity: 7, title: 'not a finding' },
   { severity: 'major', title: 'No line', file: 'src/b.ts' },
   { severity: 'nit', title: 'Unchecked' },
-] }; // the file's second entry isn't a finding, so the panel's indices skip it: 0 "Race", 1 "No line", 2 "Unchecked"
+] }; // indices are places in the file: 1 isn't a finding (the page shows it as nothing), so 0, 2 and 3 can be posted
 async function deskServer(t, extra) {
   const gh = await recordingGitHub(t), kc = keychain(JSON.stringify({ token: 'good' }));
   let home;
@@ -3531,18 +3531,19 @@ async function deskServer(t, extra) {
     { LANTERN_SECURITY: kc.security, LANTERN_GITHUB_API: gh.url, ...extra });
   await until(async () => (await snapshot(base)).desk.records.length === 1, 'the record'); await gh.loaded();
   const url = 'https://github.com/o/app/pull/1';
-  const send = async (over = {}) => { const r = await post(base, '/desk/post', { url, head: 'abc123', findings: [1, 0], note: 'Keep it short', ...over }); return [r.status, r.status === 204 ? null : await r.json()]; };
-  return { gh, send, url, file: () => fs.readFileSync(path.join(home, '.ghbus/reviews/o__app__1.json'), 'utf8') };
+  const send = async (over = {}) => { const r = await post(base, '/desk/post', { url, head: 'abc123', findings: [2, 0], note: 'Keep it short', ...over }); return [r.status, r.status === 204 ? null : await r.json()]; };
+  return { gh, send, url, base, file: () => fs.readFileSync(path.join(home, '.ghbus/reviews/o__app__1.json'), 'utf8') };
 }
 test('the desk panel hands the ticked findings and my note to lantern-pr for the review desk, and calls GitHub for none of it', async t => {
-  const lpr = await deskStub(t), { gh, send, url, file } = await deskServer(t, { LANTERN_PR_URL: lpr.url });
-  for (const bad of [{ findings: [] }, { findings: [0, 0] }, { findings: [3] }, { findings: [-1] }, { findings: 'all' }, { note: 5 }, { url: 'http://github.com/o/app/pull/1' }]) assert.strictEqual((await send(bad))[0], 400, JSON.stringify(bad));
+  const lpr = await deskStub(t), { gh, send, url, base, file } = await deskServer(t, { LANTERN_PR_URL: lpr.url });
+  for (const bad of [{ findings: [] }, { findings: [0, 0] }, { findings: [4] }, { findings: [1] }, { findings: [-1] }, { findings: 'all' }, { note: 5 }, { note: 'x'.repeat(4001) }, { url: 'http://github.com/o/app/pull/1' }]) assert.strictEqual((await send(bad))[0], 400, JSON.stringify(bad));
   assert.strictEqual((await send({ url: 'https://github.com/o/app/pull/9' }))[0], 404);
   assert.strictEqual((await send({ head: 'old' }))[0], 409, 'notes the page never saw');
   assert.deepStrictEqual(lpr.asked, [], 'nothing refused reached lantern-pr');
+  assert.deepStrictEqual((await snapshot(base)).desk.records[0].findings.map(f => f.title), ['Race', 'not a finding', 'No line', 'Unchecked'], 'the page gets every entry in its place in the file');
 
   assert.deepStrictEqual(await send(), [204, null]);
-  assert.deepStrictEqual(lpr.asked, [['POST', '/desk-post-findings', 'application/json', { url, head: 'abc123', findings: [0, 1], note: 'Keep it short' }]], 'the record\'s indices in order, the head, the note');
+  assert.deepStrictEqual(lpr.asked, [['POST', '/desk-post-findings', 'application/json', { url, head: 'abc123', findings: [0, 2], note: 'Keep it short' }]], 'the file\'s indices in order, the head, the note');
   assert.deepStrictEqual(await send({ note: undefined }), [204, null]);
   assert.deepStrictEqual(lpr.asked[1][3].note, '', 'no note is an empty one');
   assert.deepStrictEqual(gh.seen, [], 'no call to GitHub');
