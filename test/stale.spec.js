@@ -82,7 +82,7 @@ async function screen(clock) {
     live.flyLightN = 0; live.ghostWingN = 0;
     return out;
   };
-  return { frame, w: { hex: lanterns.hex, mix: lanterns.mix, FLY: fireflies.FLY, WISP_TINT: st.WISP_TINT, GHOST_TRIS: st.GHOST_TRIS, zones: card.zones, zoneAt: card.zoneAt, wisps: st.wisps, ghosts: st.ghosts, off: () => { live.staleOn = false; } } };
+  return { frame, w: { hex: lanterns.hex, mix: lanterns.mix, FLY: fireflies.FLY, WISP_TINT: fireflies.WISP_TINT, GHOST_TRIS: st.GHOST_TRIS, zones: card.zones, zoneAt: card.zoneAt, wisps: st.wisps, ghosts: st.ghosts, off: () => { live.staleOn = false; } } };
 }
 test('every stale PR leaves a pale light for the shader, its old session a ghost moth, and turning them off leaves neither', async () => {
   const clock = { t: BASE }, { w, frame } = await screen(clock);

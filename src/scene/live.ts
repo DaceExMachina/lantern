@@ -13,7 +13,7 @@ interface Live {
   recapSeen: string | null;
   moths: Map<string, Moth>; hovered: Hovered | null; expanded: boolean; hideTimer: ReturnType<typeof setTimeout> | undefined;
   tally: Stats['tally']; pinnedBadge: string | null; cdLeaves: Leaf[] | null; farWall: HTMLCanvasElement | null;
-  flyLightN: number; ghostWingN: number; brisk: boolean; spot: string | null;
+  flyLightN: number; ghostWingN: number; brisk: boolean; spot: string | null; focus: string | null;
 }
 
 export const live: Live = {
@@ -46,6 +46,9 @@ export const live: Live = {
   // display's full frame rate (frame.ts frameDue); frame() clears it
   brisk: false,
   spot: null, // the session a bookmark row is pointing at, while it's hovered or focused (BookmarksMenu, spot.ts)
+  // the session focus mode is on for (its card's focus button, card.ts toggleFocus): every other session's moth steps back as a
+  // ghost moth, its fireflies as wisps, and only it can land on the lantern (frame.ts). Escape or the session ending turns it off.
+  focus: null,
 };
 
 // The chrome's view of the scene: src/main.ts points `update` at the Pinia store, which it copies the sessions, the card's

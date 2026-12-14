@@ -11,7 +11,7 @@ import './scene/github'; // its dev toggle
 import { QUIET_FOREVER, quiet, quietEndLabel, sync } from './scene/state';
 import { fitView, fps, frame, frameDue } from './scene/frame';
 import { setLanternText, wakePages } from './scene/pages';
-import { clickZone, enterZone, expandCard, hideCard, zoneAt, zones } from './scene/card';
+import { clickZone, enterZone, expandCard, hideCard, toggleFocus, zoneAt, zones } from './scene/card';
 import { MIN } from './scene/stats';
 import { maybeRecap } from './scene/recap';
 import { flashBadge } from './scene/flash';
@@ -30,7 +30,7 @@ listen('stale', t => { live.stalePRs = listOf(t, isStalePR); });
 listen('name', t => { const name = parseJson(t); live.firstName = isString(name) ? name : ''; showPencil(); }); // the user's first name, for Jerrett's pencil (pencil.ts)
 // a badge just earned (sent once, never on reconnect): the fireflies' flash, except in quiet hours and on the screensavers
 listen('badge', t => { const b = parseJson(t); if (isRecord(b) && isString(b['id']) && !quiet() && !document.body.matches('.screensaver, .ambient')) flashBadge(b['id']); });
-// one session messaged another (SendMessage): a gold pulse runs from its moth to the other's (messages.ts)
+// one session messaged another, or one of its agents (SendMessage, an agent's report): a gold pulse runs from its moth to the other's (messages.ts)
 listen('message', t => { const m = parseJson(t); if (isRecord(m) && isString(m['from']) && isString(m['to'])) sendMessage(m['from'], m['to']); });
 const PINNED = Q.get('style'); // ?style= previews one lantern, whatever the settings say
 let version = ''; // index.html's version on the server: when it changes (an edit, or a restart after one), reload
@@ -137,7 +137,12 @@ $('scene').addEventListener('dblclick', e => {
 addEventListener('click', e => {
   if ((live.expanded || isTouch(e)) && zoneFor(e)?.target !== live.hovered && !(e.target instanceof Element && e.target.closest('#card'))) hideCard();
 }, true);
-addEventListener('keydown', e => { if (e.key === 'Escape' && live.expanded) hideCard(); });
+// Escape puts away an expanded card first, then ends focus mode; an open menu or panel takes its own Escape.
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (live.expanded) hideCard();
+  else if (live.focus && !document.querySelector(':popover-open')) toggleFocus(live.focus);
+});
 $('scene').addEventListener('contextmenu', e => zoneFor(e)?.menu?.());
 // no browser or web view menu (Reload and friends) anywhere: a right-click that misses a moth does nothing
 addEventListener('contextmenu', e => e.preventDefault());

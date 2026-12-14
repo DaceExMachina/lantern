@@ -35,6 +35,7 @@ export interface PR extends FlyState { url: string; label: string; title: string
 export interface Agent {
   id: string; type?: Opt<string>; description?: Opt<string>; model?: Opt<string>; activity?: Opt<string>;
   started?: Opt<number>; last?: Opt<number>;
+  parent?: Opt<string>; // the id of the agent that started it; none for one the session started
 }
 export interface Session {
   id: string; state: string; subagents: Agent[]; cwd?: Opt<string>; started?: Opt<number>; last?: Opt<number>;
@@ -53,7 +54,7 @@ const isStringOrNull = (x: unknown): x is string | null => x === null || isStrin
 const isPR = (x: unknown): x is PR => isRecord(x) && isString(x['url']) && isString(x['label']) && isString(x['need']) && isStringOrNull(x['title'])
   && optString(x['createdAt']) && optNumber(x['seen']) && optNumber(x['since']) && optString(x['was']);
 const isAgent = (x: unknown): x is Agent => isRecord(x) && isString(x['id']) && optString(x['type']) && optString(x['description'])
-  && optString(x['model']) && optString(x['activity']) && optNumber(x['started']) && optNumber(x['last']);
+  && optString(x['model']) && optString(x['activity']) && optNumber(x['started']) && optNumber(x['last']) && optString(x['parent']);
 export const isSession = (x: unknown): x is Session => isRecord(x)
   && isString(x['id']) && isString(x['state']) && arrayOf(isAgent)(x['subagents']) && optString(x['cwd']) && optNumber(x['started']) && optNumber(x['last'])
   && optString(x['parent']) && optString(x['title']) && optBoolean(x['snoozed']) && optBoolean(x['error'])
@@ -249,7 +250,7 @@ export interface Style {
 }
 
 /** How a firefly leaves: merged, closed or just gone, from when (ms), heading `d`, its merge's loop starting at `start` s. */
-interface Leave { kind: string; at: number; d: Point; start: number }
+interface Leave { kind: string; at: number; d: Point; start: number; clock: number } // clock: where its swarm's clock (fireflies.ts swarm) stood when it stopped circling
 /** A PR's firefly (fireflies.ts swarm): its seeded orbit, the PR, how it's leaving, and where it was drawn this frame. */
 /** Firefly: `u` is the lamp swarm's own five seeded draws (fireflies.ts Vary), which make its speed, orbit and wander. */
 export interface Firefly {
@@ -280,6 +281,7 @@ interface MothBase {
   plain?: number; // how far it has gone to the plain resting look on the lantern, 0 to 1 (frame.ts mothColour)
   shine?: number; // how strongly it glows gold for a message it sent or got, 0 to 1 (messages.ts)
   lit?: number; // how far a bookmark row pointing at its session has lit it, 0 to 1 (spot.ts)
+  away?: number; // how far focus mode has stepped it back to a ghost moth, 0 to 1; only another session's moth steps back (frame.ts stepBack)
 }
 /** A session's moth. It wanders round its `home` (a spot on the ring, `spot`, or circling its parent's as a satellite),
  * lands on the lantern when its session waits, and is tied to the lantern by its thread. */
@@ -293,9 +295,13 @@ export interface SessionMoth extends MothBase {
   bowK?: number; ticks?: number; pulse?: { at: number } | null;
   giltGrads?: SVGLinearGradientElement[]; // the gold pulse's stretch on each of the `gilt` copies of its thread (frame.ts mothThread)
   gold?: { at: number; dir: 1 | -1 } | null; // a message's gold pulse on its thread: where, from the lantern (0) to the moth (1), and which way (messages.ts)
+  tieOn?: number; // how far its fireflies' line to its perch has faded in, 0 to 1 (frame.ts mothFireflies)
 }
-/** An agent's moth, orbiting its session's. */
-export interface AgentMoth extends MothBase { parentId: string; a: number; r: number; speed: number }
+/** An agent's moth, orbiting its session's. In focus mode the focused session's agents gather instead, fanned out (`fan`,
+ * state.ts sync) just past the moth that started them: its session's, or `by`, the moth key of the agent that started it. */
+export interface AgentMoth extends MothBase {
+  parentId: string; a: number; r: number; speed: number; base: number; by?: string | undefined; fan?: number; span?: number; turn?: number; // turn: how far its fan has turned round to fit the window (frame.ts mothTarget)
+}
 export type Moth = SessionMoth | AgentMoth;
 
 /** Which of a session moth's hover areas its card sits beside: the moth, or the fireflies it left back home. */

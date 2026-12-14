@@ -901,6 +901,46 @@ test('a SendMessage to a peer session, by socket or by name, reaches the pages a
   assert.ok(!blocks.some(b => b.startsWith('event: message') && b.includes('secret')));
 });
 
+// An agent's parent is the agent that started it, from its meta file's parentAgentId (Claude Code writes it for every agent
+// an agent started, and leaves it out for the session's own). Both readers set it: the hooks' and the sweep's.
+test('each subagent names the agent that started it, or none for the session\'s own', async t => {
+  const meta = parent => JSON.stringify({ agentType: 'opus-implement', description: 'Build it', spawnDepth: parent ? 2 : 1, ...(parent && { parentAgentId: parent }) });
+  const dir = '.claude/projects/-w/s1/subagents';
+  let home;
+  const base = await serve(t, { [`${dir}/agent-a1.meta.json`]: meta(), [`${dir}/agent-a2.meta.json`]: meta('a1'), [`${dir}/agent-a3.meta.json`]: meta('a1'),
+    [`${dir}/agent-a3.jsonl`]: jsonl([user('Seeded from its transcript')]) }, h => home = h, agentEnv(600));
+  await agentFire(base, home, { session_id: 's1', hook_event_name: 'UserPromptSubmit', cwd: '/w', prompt: 'go' });
+  for (const a of ['a1', 'a2']) await agentFire(base, home, { ...agentTool, agent_id: a });
+  const parents = async () => Object.fromEntries((await s1(base)).subagents.map(a => [a.id, a.parent ?? null]));
+  assert.deepStrictEqual(await until(async () => { const p = await parents(); return p.a2 && p.a3 && p; }, 'the meta files to be read'), { a1: null, a2: 'a1', a3: 'a1' });
+});
+
+// A session and its own agents messaging each other go out as `event: message` too, an agent named "<session>/<agent>":
+// a SendMessage to an agent's id or to "main", and an agent's report (SubagentHandback, or SubagentStop for the ones that
+// don't hand back) reaching whoever started it. A message to an agent the session doesn't have sends nothing.
+test('messages between a session and its agents, and their reports, reach the pages naming the agents', async t => {
+  const dir = '.claude/projects/-w/s1/subagents', meta = parent => JSON.stringify({ agentType: 'x', description: 'd', ...(parent && { parentAgentId: parent }) });
+  let home;
+  const base = await serve(t, { [`${dir}/agent-a1.meta.json`]: meta(), [`${dir}/agent-a2.meta.json`]: meta('a1') }, h => home = h, agentEnv(600));
+  const fire = ev => agentFire(base, home, { session_id: 's1', cwd: '/w', ...ev });
+  const send = (to, agent_id) => fire({ hook_event_name: 'PostToolUse', tool_name: 'SendMessage', tool_input: { to, message: 'secret' }, tool_response: {}, ...(agent_id && { agent_id }) });
+  await fire({ hook_event_name: 'UserPromptSubmit', prompt: 'go' });
+  for (const a of ['a1', 'a2']) await fire({ ...agentTool, agent_id: a });
+  await until(async () => (await s1(base)).subagents.find(a => a.id === 'a2')?.parent === 'a1', 'a2\'s parent to be read');
+  const messages = blocks => blocks.filter(b => b.startsWith('event: message')).map(b => JSON.parse(b.match(/^data: (.*)$/m)[1]));
+  const blocks = await streamed(base, async () => {
+    await send('a1'); // the session to its agent
+    await send('a2', 'a1'); // an agent to the agent it started
+    await send('main', 'a2'); // an agent to the session
+    await send('a9'); // no such agent
+    await fire({ hook_event_name: 'PreToolUse', agent_id: 'a2', tool_name: 'SubagentHandback', tool_input: { message: 'secret' } }); // back to a1
+    await fire({ hook_event_name: 'SubagentStop', agent_id: 'a1' }); // back to the session
+  });
+  assert.deepStrictEqual(messages(blocks), [{ from: 's1', to: 's1/a1' }, { from: 's1/a1', to: 's1/a2' }, { from: 's1/a2', to: 's1' },
+    { from: 's1/a2', to: 's1/a1' }, { from: 's1/a1', to: 's1' }]);
+  assert.ok(!blocks.some(b => b.startsWith('event: message') && b.includes('secret')));
+});
+
 // The swarm is for the first time a badge is ever earned. Hive Mind earned yesterday: earning it again today plays nothing,
 // but it still gets its row and shows in the stats panel's week (/stats) next to yesterday's.
 test('a badge earned on an earlier day gets no flash, but still lands in the stats', async t => {

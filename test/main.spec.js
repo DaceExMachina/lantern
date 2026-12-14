@@ -269,6 +269,16 @@ test('a click on a card button that takes itself away (the agents\' "more") keep
   assert.deepStrictEqual([live.hovered, live.expanded], [null, false], 'Escape closes it');
 });
 
+test('Escape puts away an expanded card first, then ends focus mode', async () => {
+  const { live } = await open();
+  live.focus = 'sess-a';
+  live.expanded = true;
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.deepStrictEqual([live.expanded, live.focus], [false, 'sess-a'], 'the card first');
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.strictEqual(live.focus, null, 'then focus mode');
+});
+
 // Lantern.app loads its page with ?app so the page keeps clear of the window's drag strip (index.html's body.app --titlebar);
 // a browser tab has none.
 test('the app window\'s page is marked body.app, and a plain tab\'s is not', async () => {

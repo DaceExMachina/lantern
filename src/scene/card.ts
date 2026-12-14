@@ -112,6 +112,8 @@ export function openCard(id: string) {
 /** A running session comes to the front, as its moth's double click does; an ended one resumes in a new iTerm2 tab, as its ghost's does. */
 export function goToSession(id: string, running: boolean) { hideCard(); post(running ? '/focus' : '/resume', { id }); }
 export function cycleSnooze(id: string) { sessionMoth(id)?.zone.menu?.(); }
+/** Focus mode on for session `id` (frame.ts steps every other moth back), or off if it's on for it already. */
+export function toggleFocus(id: string) { live.focus = live.focus === id ? null : id; chrome.update(); }
 
 // What a session's rows show, for the card (SessionCard.vue) and the sidebar (PinnedDock.vue) alike.
 const STATE_WORDS: Record<string, string | undefined> = { working: 'working', waiting: 'needs you', paused: 'waiting on agents', idle: 'idle' };
