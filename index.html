@@ -448,6 +448,8 @@
   #reviews :is(.pri, .pick button):hover .face { color: var(--ink-hover); }
   #reviews :is(.pri, .pick button):focus-visible { outline: 1px solid var(--focus); outline-offset: -3px; }
   #reviews .row .go .face { padding-right: var(--space-6); } /* room for the priority */
+  #reviews .row.under .go { padding-left: calc(var(--space-2) + var(--space-4)); } /* a PR stacked on another, one step in under its stack's root, the row's hit area still the full width */
+  #reviews .row.under::before { content: ''; position: absolute; top: calc(-1 * var(--space-1)); bottom: 0; left: calc(2 * var(--space-2)); border-left: 1px solid var(--line); pointer-events: none; } /* a rail down from the root's dot, across the gaps, tying the stack together */
   :is(#reviews .go, #bookmarks .go) .face { display: block; padding: var(--space-1) var(--space-1-5); border-radius: var(--radius-sm); }
   :is(#reviews .row:is(:hover, :focus-within) .go, #bookmarks .row:is(:hover, :focus-within) .go) .face { background: color-mix(in srgb, var(--accent-violet) 10%, transparent); }
   #reviews .go:focus-visible { outline: 1px solid var(--focus); outline-offset: -3px; }
