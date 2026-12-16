@@ -303,13 +303,13 @@ test('an audit the desk is still on (queued or auditing) shows a labelled in-pro
   assert.match(css, /prefers-reduced-motion: reduce\) \{ #reviews \.top \.working i \{ animation: none;/);
 });
 
-test('a record that doesn\'t quite fit the shape still shows: a finding or post that can\'t be shown is dropped, not the record', () => {
+test('a record that doesn\'t quite fit the shape still shows: a finding that can\'t be shown keeps its place as null, a post that can\'t is dropped, never the record', () => {
   const d = parseDesk({ records: [
     rec(1, { fullPanel: 'true', findings: [{ severity: 'major', title: 'ok', line: '12-18' }, { severity: 'major' }, 'nope'], activity: [{ at: 't', excerpt: 'no author' }, { author: 'no time' }], summary: 7 }),
     { repo: 'o/app', pr: '2', kind: 'review', status: 'ready', url: 'u' }], inbox: 3 });
   assert.strictEqual(d.records.length, 1, 'a record with no PR number is left out');
   const r = d.records[0];
-  assert.deepStrictEqual([r.fullPanel, r.findings.map(f => [f.title, f.line]), r.activity.map(a => a.author), r.summary, d.inbox], [false, [['ok', '12-18']], ['someone'], undefined, null]);
+  assert.deepStrictEqual([r.fullPanel, r.findings.map(f => f && [f.title, f.line]), r.activity.map(a => a.author), r.summary, d.inbox], [false, [['ok', '12-18'], null, null], ['someone'], undefined, null]);
 });
 
 describe('the detail panel', () => {
@@ -344,35 +344,70 @@ describe('the detail panel', () => {
     assert.ok(!panel().querySelector('p a'), 'no askUrl: no link');
   });
 
-  test('findings can be ticked and posted as one review: every unposted finding starts ticked, the button counts them, and what went out is marked posted', async () => {
+  test('findings can be ticked and handed to the desk to post: every unposted finding starts ticked, the button counts them, it says sending till the desk posts, and what went out is marked posted', async () => {
     const findings = [{ severity: 'nit', title: 'Typo' }, { severity: 'blocker', file: 'a.ts', line: 3, title: 'Race' }, { severity: 'major', title: 'No file' }, { severity: 'minor', title: 'Naming' }];
     desk([rec(1, { findings })]);
     store.review = rec(1).url; await nextTick();
-    const boxes = () => [...panel().querySelectorAll('.findings input')], go = () => panel().querySelector('.actions .primary');
+    const boxes = () => [...panel().querySelectorAll('.findings input')], go = () => panel().querySelector('.actions .primary'), note = () => panel().querySelector('.ask-note');
     assert.deepStrictEqual(boxes().map(b => b.checked), [true, true, true, true], 'worst first: every severity starts ticked, minor and nit too');
-    assert.deepStrictEqual([go().textContent, go().disabled], ['Post 4 as your review', false]);
+    assert.deepStrictEqual([go().textContent, go().disabled], ['Ask the desk to post 4', false]);
     assert.strictEqual(panel().querySelector('.actions').lastElementChild, go().parentElement, 'in the actions row, at the far right');
     boxes()[2].click(); await nextTick();
-    assert.strictEqual(go().textContent, 'Post 3 as your review', 'unticking the minor');
+    assert.strictEqual(go().textContent, 'Ask the desk to post 3', 'unticking the minor');
     for (const b of boxes().filter(b => b.checked)) { b.click(); await nextTick(); } // a click at a time, as a person does
-    assert.ok(!go(), 'nothing ticked: no button at all');
+    assert.deepStrictEqual([go(), note()], [null, null], 'nothing ticked: no button and no note at all');
     boxes()[0].click(); await nextTick(); boxes()[3].click(); await nextTick();
-    let answer = { status: 502, body: { error: 'GitHub refused the review: nope.' } };
-    vi.spyOn(globalThis, 'fetch').mockImplementation((url, o) => { posts.push([url, JSON.parse(o.body)]); return Promise.resolve(new Response(JSON.stringify(answer.body), { status: answer.status })); });
+    note().value = ' Keep it short '; note().dispatchEvent(new Event('input')); await nextTick();
+    let answer = { status: 502, body: { error: 'No session holds the review desk\'s inbox, so nothing was sent.' } };
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, o) => { posts.push([url, JSON.parse(o.body)]); return Promise.resolve(new Response(answer.body && JSON.stringify(answer.body), { status: answer.status })); });
     go().click(); await nextTick();
-    assert.deepStrictEqual([go().textContent, go().disabled], ['Posting', true], 'working');
+    assert.deepStrictEqual([go().textContent, go().disabled, note().disabled], ['Sending…', true, true], 'sending');
     await new Promise(r => setTimeout(r, 20));
-    assert.deepStrictEqual(posts.at(-1), ['/desk/post', { url: rec(1).url, head: 'h', findings: [0, 1] }], 'the record\'s own indices, not the sorted rows\'');
-    assert.strictEqual(panel().querySelector('.send .error').textContent, 'GitHub refused the review: nope.');
-    answer = { status: 200, body: { url: 'https://github.com/o/app/pull/1#pullrequestreview-5' } };
+    assert.deepStrictEqual(posts.at(-1), ['/desk/post', { url: rec(1).url, head: 'h', findings: [0, 1], note: 'Keep it short' }], 'the record\'s own indices, not the sorted rows\', and the note');
+    assert.strictEqual(panel().querySelector('.send .error').textContent, 'No session holds the review desk\'s inbox, so nothing was sent.');
+    assert.deepStrictEqual([go().textContent, go().disabled, note().value], ['Ask the desk to post 2', false, ' Keep it short '], 'refused: it can be sent again, note and all');
+    answer = { status: 204, body: null };
     go().click(); await new Promise(r => setTimeout(r, 20));
-    assert.strictEqual(panel().querySelector('.send a').href, 'https://github.com/o/app/pull/1#pullrequestreview-5');
+    assert.deepStrictEqual([go().textContent, go().disabled, panel().querySelector('.send [role=status]')?.textContent ?? null, note().value], ['Sending…', true, null, ''], 'the desk has it: sending until it posts');
+    desk([rec(1, { findings, summary: 'Rewritten', sent: { head: 'h', findings: [3] } })]); await nextTick();
+    assert.deepStrictEqual([go().textContent, panel().querySelector('.send [role=status]')?.textContent ?? null], ['Sending…', null], 'the desk rewrote the record but posted nothing new: still sending');
     desk([rec(1, { findings, posted: 'https://github.com/o/app/pull/1#pullrequestreview-5', sent: { head: 'h', findings: [0, 1] } })]); await nextTick();
+    assert.strictEqual(panel().querySelector('.send a').href, 'https://github.com/o/app/pull/1#pullrequestreview-5', 'the desk posted: its link shows');
     assert.deepStrictEqual([boxes().length, [...panel().querySelectorAll('.findings input:disabled')].map(c => c.getAttribute('aria-label'))], [4, ['Already posted', 'Already posted']], 'sent ones are marked, not offered');
     assert.deepStrictEqual(boxes().filter(b => !b.disabled).map(b => b.checked), [true, true], 'only the unsent two can be ticked, both starting ticked');
-    assert.strictEqual(go().textContent, 'Post 2 as your review', 'the unsent major and minor are ticked again');
+    assert.deepStrictEqual([go().textContent, go().disabled], ['Ask the desk to post 2', false], 'the unsent major and minor are ticked again, and the button is back');
     desk([rec(1, { findings, head: 'h2', sent: { head: 'h', findings: [0, 1] } })]); await nextTick();
     assert.strictEqual(boxes().length, 4, 'new commits: everything is offered again');
+  });
+
+  test('the desk is waited on for a few minutes: then the panel says it hasn\'t answered and the button is back; a postError it writes shows; an old posted link is never taken for the answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const findings = [{ severity: 'major', title: 'Race' }];
+      desk([rec(1, { findings, posted: 'https://github.com/o/app/pull/1#pullrequestreview-1' })]);
+      store.review = rec(1).url; await nextTick();
+      const go = () => panel().querySelector('.actions .primary');
+      vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+      go().click(); await vi.advanceTimersByTimeAsync(10);
+      assert.strictEqual(go().textContent, 'Sending…');
+      desk([rec(1, { findings, posted: 'https://github.com/o/app/pull/1#pullrequestreview-1', summary: 'Rewritten' })]); await nextTick();
+      assert.deepStrictEqual([go().textContent, panel().querySelector('.send [role=status]')?.textContent ?? null], ['Sending…', null], 'the posted link from before isn\'t the answer');
+      await vi.advanceTimersByTimeAsync(3 * 60_000);
+      assert.deepStrictEqual([panel().querySelector('.send .error')?.textContent, go().textContent, go().disabled], ['The desk hasn\'t answered yet.', 'Ask the desk to post 1', false], 'gave up waiting: says so, and it can be sent again');
+      go().click(); await vi.advanceTimersByTimeAsync(10);
+      desk([rec(1, { findings, posted: 'https://github.com/o/app/pull/1#pullrequestreview-1', postError: 'Already covered by an earlier review.' })]); await nextTick();
+      assert.deepStrictEqual([panel().querySelector('.send .error')?.textContent, go().textContent], ['Already covered by an earlier review.', 'Ask the desk to post 1'], 'the desk said why it didn\'t post');
+    } finally { vi.useRealTimers(); }
+  });
+
+  test('a finding is counted by its place in the desk\'s file, so one that can\'t be shown still holds its place', async () => {
+    desk([rec(1, { findings: [{ severity: 'major', title: 'First' }, { title: 'no severity' }, { severity: 'blocker', title: 'Third' }], sent: { head: 'h', findings: [2] } })]);
+    store.review = rec(1).url; await nextTick();
+    const rows = [...panel().querySelectorAll('.findings li')];
+    assert.deepStrictEqual(rows.map(li => [li.id, li.querySelector('button.what').textContent, li.querySelector('input').disabled]), [['finding-2', 'Third', true], ['finding-0', 'First', false]], 'the file\'s index 2 is the one the desk sent');
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, o) => { posts.push([url, JSON.parse(o.body)]); return Promise.resolve(new Response(null, { status: 204 })); });
+    panel().querySelector('.actions .primary').click(); await new Promise(r => setTimeout(r, 20));
+    assert.deepStrictEqual(posts.at(-1)[1].findings, [0], 'what goes to the desk is the file\'s index');
   });
 
   test('a review with no request stays listed, and its panel open, while its detail is shown; it leaves once the panel closes', async () => {

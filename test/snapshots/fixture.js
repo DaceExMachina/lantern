@@ -117,11 +117,12 @@
   };
   // A session's card expanded, as a click on its moth does, placed at once rather than over frames that would move the clock
   const expand = id => async () => { page.hideCard(); page.expandCard(page.live.moths.get(id).zone); await Promise.resolve(); page.placeCard(); };
+  const narrow = innerWidth < 520; // under the app's NARROW, which hides now playing, the usage readout and the reviews dropdown
   let usageNow; // the usage sample the CPU and RAM scenes show
   // the chrome scenes: each panel opened over the barrel in turn, then closed (a function, as run() adds to LAST)
   const chrome = () => [
-    // the now playing widget above the footer, with a cover; its buttons' hit areas run its full height and meet
-    async () => {
+    // the now playing widget above the footer, with a cover; its buttons' hit areas run its full height and meet (hidden in a narrow window)
+    ...narrow ? [] : [async () => {
       emit('nowPlayingArt', 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path fill="#F7913F" d="M0 0h2v2H0z"/><path fill="#7A63F0" d="M0 0h1v1H0zM1 1h1v1H1z"/></svg>'));
       emit('nowPlaying', { title: 'Idyll of Sorrow, an extended mix that runs long', artist: 'ASC', app: 'Spotify', bundle: 'com.spotify.client', playing: true });
       await Promise.resolve(); await page.$('nowPlaying').querySelector('img').decode();
@@ -132,7 +133,7 @@
           if (document.elementFromPoint(x, y)?.closest('button') !== b) errs.push(`now playing's ${b.ariaLabel} misses the widget's ${where}`);
       }
       if (Math.round(page.$('nowPlaying').lastElementChild.getBoundingClientRect().right) !== Math.round(w.right) - 1) errs.push('now playing\'s last button stops short of its right edge');
-    }, snap('playing'), () => { emit('nowPlaying', null); },
+    }, snap('playing'), () => { emit('nowPlaying', null); }],
     // the corner buttons, bookmarks among them (not in the iTerm panel), fill the footer's height and meet, with no gap, and fit the room the status keeps clear for them (--corners)
     () => {
       const foot = document.querySelector('footer').getBoundingClientRect(), bs = [...document.querySelectorAll('.corners .corner')], rs = bs.map(b => b.getBoundingClientRect());
@@ -206,8 +207,8 @@
       emit('usage', usageNow); await new Promise(r => realSetTimeout(r, 50));
     }, snap('card-stats'), () => { page.hideCard(); },
     expand('sess-alpha'), async () => { page.$('card').querySelector('.stat').click(); await new Promise(r => realSetTimeout(r, 50)); page.$('card').querySelector('.cardBody').scrollTop = 1e4; }, snap('card-stats-open'), () => { page.hideCard(); },
-    // the usage dropdown with the busy session's row clicked open, its processes under it (the iTerm panel has no dropdown)
-    ...Q.has('panel') ? [] : [async () => {
+    // the usage dropdown with the busy session's row clicked open, its processes under it (hidden in a narrow window)
+    ...narrow ? [] : [async () => {
       page.$('usage').showPopover();
       [...page.$('usage').querySelectorAll('.krow.session')].find(r => r.textContent.startsWith('sess-alpha')).click();
       await new Promise(r => realSetTimeout(r, 100));
@@ -229,7 +230,7 @@
     }, snap('bookmarks'), () => { page.$('bookmarks').hidePopover(); }],
     // the reviews dropdown with a stack in it (made-up PRs): widgets#312 is based on #311's branch and #313 on #312's, so both sit one
     // step under #311, and the stack comes first because #313 is failing. gadgets#40 shares a branch name with widgets, but not a repo.
-    ...Q.has('panel') || innerWidth < 520 ? [] : [async () => { // the dropdown is hidden in a narrow window
+    ...narrow ? [] : [async () => {
       const pr = (repo, n, title, need, head, base) => ({ url: `https://github.com/acme/${repo}/pull/${n}`, label: `${repo}#${n}`, title, need, author: 'octocat', head, base });
       emit('reviews', [pr('widgets', 311, 'Add the widget registry', 'waiting', 'registry', 'main'), pr('widgets', 312, 'Registry: look widgets up by name', 'waiting', 'registry-lookup', 'registry'),
         pr('widgets', 313, 'Registry: cache the lookups', 'failing', 'registry-cache', 'registry-lookup'), pr('gadgets', 40, 'Gadgets on the registry branch', 'changes', 'gadget-registry', 'registry'),

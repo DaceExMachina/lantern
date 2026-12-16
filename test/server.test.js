@@ -12,6 +12,9 @@ const net = require('net');
 const { execFileSync, spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
+// Run from inside a Claude Code session, every process the tests spawn inherits that session's socket value, and the server claims launchd's children
+// carrying a session's value as that session's: it would take the outer session's dev servers and Lantern itself into the sessions counted here.
+delete process.env.CLAUDE_CODE_MESSAGING_SOCKET;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lantern-test-'));
 const BIN = path.join(tmp, 'lantern-server');
 test.before(() => execFileSync('swiftc', ['-Onone', '-o', BIN, ...fs.readdirSync(path.join(ROOT, 'app')).filter(f => f.endsWith('.swift') && f !== 'main.swift').map(f => 'app/' + f), 'test/server/main.swift'], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] }));
@@ -1858,8 +1861,8 @@ test('settings: a burst of saves leaves settings.json as the last one made it', 
   for (let round = 0; round < 20; round++) {
     await Promise.all(Array.from({ length: 40 }, (_, i) => post(base, '/settings', { reviewPriority: { 'https://github.com/o/r/pull/9': [1, 3, 0][i % 3] } })));
     const held = (await snapshot(base)).settings.reviewPriority;
-    await wait(100); // the write is off the main queue
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(saved, 'utf8')).reviewPriority, held, `round ${round}`);
+    // the writes are off the main queue and 40 deep, so how long they take to drain is the machine's; the file ends on `held` or never does
+    await until(() => JSON.stringify(JSON.parse(fs.readFileSync(saved, 'utf8')).reviewPriority) === JSON.stringify(held), `settings.json to reach ${JSON.stringify(held)} in round ${round}`, 5000);
   }
 });
 
@@ -3493,85 +3496,76 @@ test('the review desk\'s records are read, newest first, with half files skipped
   await until(async () => (await desk()).inbox === null, 'the inbox released');
 });
 
-// The detail panel's "Post as your review" (POST /desk/post): the checked findings go to GitHub as one COMMENT review through the signed-in
-// account that can see the repo, a finding with a file and line becomes an inline comment, a refused inline comment retries with everything in
-// the body, and the review's link and what went out are written into the desk's file. Against a stand-in GitHub, never the real one.
-async function reviewStub(t) {
+// The detail panel's "Ask the desk to post" (POST /desk/post): Lantern posts nothing to GitHub. It checks the ticked findings against the
+// desk's record and hands them, with my note, to lantern-pr's POST /desk-post-findings (beside its /events), which passes them to the
+// session holding its inbox. Against stand-ins: a GitHub that records every call, and a lantern-pr that records what it's asked.
+async function recordingGitHub(t) {
   const seen = [], polls = [];
   const stub = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', c => body += c);
-    req.on('end', () => {
-      if (req.url === '/graphql') { polls.push(1); res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"data":{}}'); } // the PR poll: the account has loaded
-      const bearer = req.headers.authorization.replace('Bearer ', ''), json = body ? JSON.parse(body) : null;
-      seen.push([req.method, req.url, bearer, json]);
-      const reply = (status, o) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
-      if (req.method === 'GET') return reply(bearer === 'good' && req.url === '/repos/o/app' ? 200 : 404, { message: 'Not Found' });
-      if ((json.comments ?? []).some(c => c.path === 'bad.ts')) return reply(422, { message: 'Line could not be resolved' });
-      reply(200, { id: 77 });
-    });
+    if (req.url === '/graphql') { polls.push(1); res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"data":{}}'); } // the PR poll: the account has loaded
+    seen.push([req.method, req.url]);
+    res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{}');
   });
   await new Promise(r => stub.listen(0, '127.0.0.1', r));
   t.after(() => stub.close());
   return { url: `http://127.0.0.1:${stub.address().port}`, seen, loaded: () => until(() => polls.length, 'the account to load') };
 }
-test('the desk panel posts the checked findings as one review: inline where there is a line, the rest in the body, a refusal retried in the body, the file updated', async t => {
-  const stub = await reviewStub(t), kc = keychain(JSON.stringify({ token: 'good' }));
-  const findings = [
-    { severity: 'blocker', title: 'Race', detail: 'Two writers.', file: 'src/a.ts', line: 12 },
-    { severity: 'major', title: 'No line', file: 'src/b.ts' },
-    { severity: 7, title: 'not a finding' },
-    { severity: 'minor', title: 'Refused', file: 'bad.ts', line: '5' },
-    { severity: 'nit', title: 'Unchecked' },
-  ]; // the file's third entry isn't a finding, so the panel's indices skip it: 0, 1, then 2 is "Refused" and 3 "Unchecked"
-  const record = { repo: 'o/app', pr: 1, title: 'T', kind: 'review', status: 'ready', head: 'abc123', at: '2026-11-01T10:00:00Z', extra: { keep: 'me' }, findings };
+async function deskStub(t) {
+  const asked = [], stub = { status: 200 };
+  const server = http.createServer((req, res) => {
+    if (req.method !== 'POST') { res.writeHead(404); return res.end(); } // Lantern's subscription to /events: not what's tested here
+    let body = '';
+    req.on('data', c => body += c);
+    req.on('end', () => { asked.push([req.method, req.url, req.headers['content-type'], JSON.parse(body)]); res.writeHead(stub.status); res.end(); });
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  return Object.assign(stub, { url: `http://127.0.0.1:${server.address().port}/events`, asked });
+}
+const deskRecord = { repo: 'o/app', pr: 1, title: 'T', kind: 'review', status: 'ready', head: 'abc123', at: '2026-11-01T10:00:00Z', findings: [
+  { severity: 'blocker', title: 'Race', detail: 'Two writers.', file: 'src/a.ts', line: 12 },
+  { severity: 7, title: 'not a finding' },
+  { severity: 'major', title: 'No line', file: 'src/b.ts' },
+  { severity: 'nit', title: 'Unchecked' },
+] }; // indices are places in the file: 1 isn't a finding (the page shows it as nothing), so 0, 2 and 3 can be posted
+async function deskServer(t, extra) {
+  const gh = await recordingGitHub(t), kc = keychain(JSON.stringify({ token: 'good' }));
   let home;
-  const base = await serve(t, { 'data/settings.json': '{"githubAccounts":["octo"]}', '.ghbus/reviews/o__app__1.json': JSON.stringify(record) }, h => home = h,
-    { LANTERN_SECURITY: kc.security, LANTERN_GITHUB_API: stub.url });
-  const desk = async () => (await snapshot(base)).desk.records;
-  await until(async () => (await desk()).length === 1, 'the record'); await stub.loaded();
-  assert.deepStrictEqual((await desk())[0].findings.map(f => f.title), ['Race', 'No line', 'Refused', 'Unchecked'], 'the server drops what the panel would');
+  const base = await serve(t, { 'data/settings.json': '{"githubAccounts":["octo"]}', '.ghbus/reviews/o__app__1.json': JSON.stringify(deskRecord) }, h => home = h,
+    { LANTERN_SECURITY: kc.security, LANTERN_GITHUB_API: gh.url, ...extra });
+  await until(async () => (await snapshot(base)).desk.records.length === 1, 'the record'); await gh.loaded();
   const url = 'https://github.com/o/app/pull/1';
-  const send = async (over = {}) => { const r = await post(base, '/desk/post', { url, head: 'abc123', findings: [0, 1], ...over }); return [r.status, await r.json()]; };
-  for (const bad of [{ findings: [] }, { findings: [0, 0] }, { findings: [4] }, { findings: [-1] }, { findings: 'all' }, { url: 'http://github.com/o/app/pull/1' }]) assert.strictEqual((await send(bad))[0], 400, JSON.stringify(bad));
+  const send = async (over = {}) => { const r = await post(base, '/desk/post', { url, head: 'abc123', findings: [2, 0], note: 'Keep it short', ...over }); return [r.status, r.status === 204 ? null : await r.json()]; };
+  return { gh, send, url, base, file: () => fs.readFileSync(path.join(home, '.ghbus/reviews/o__app__1.json'), 'utf8') };
+}
+test('the desk panel hands the ticked findings and my note to lantern-pr for the review desk, and calls GitHub for none of it', async t => {
+  const lpr = await deskStub(t), { gh, send, url, base, file } = await deskServer(t, { LANTERN_PR_URL: lpr.url });
+  for (const bad of [{ findings: [] }, { findings: [0, 0] }, { findings: [4] }, { findings: [1] }, { findings: [-1] }, { findings: 'all' }, { note: 5 }, { note: 'x'.repeat(4001) }, { url: 'http://github.com/o/app/pull/1' }]) assert.strictEqual((await send(bad))[0], 400, JSON.stringify(bad));
   assert.strictEqual((await send({ url: 'https://github.com/o/app/pull/9' }))[0], 404);
   assert.strictEqual((await send({ head: 'old' }))[0], 409, 'notes the page never saw');
-  assert.deepStrictEqual(stub.seen, [], 'nothing refused reached GitHub');
+  assert.deepStrictEqual(lpr.asked, [], 'nothing refused reached lantern-pr');
+  assert.deepStrictEqual((await snapshot(base)).desk.records[0].findings.map(f => f.title), ['Race', 'not a finding', 'No line', 'Unchecked'], 'the page gets every entry in its place in the file');
 
-  assert.deepStrictEqual(await send(), [200, { url: `${url}#pullrequestreview-77` }]);
-  assert.deepStrictEqual(stub.seen.map(s => s.slice(0, 3)), [['GET', '/repos/o/app', 'good'], ['POST', '/repos/o/app/pulls/1/reviews', 'good']]);
-  assert.deepStrictEqual(stub.seen[1][3], { event: 'COMMENT', commit_id: 'abc123', body: '`src/b.ts` **major** No line',
-    comments: [{ path: 'src/a.ts', line: 12, side: 'RIGHT', body: '**blocker** Race\n\nTwo writers.' }] });
-  const saved = JSON.parse(fs.readFileSync(path.join(home, '.ghbus/reviews/o__app__1.json'), 'utf8'));
-  assert.deepStrictEqual([saved.posted, saved.sent, saved.extra, saved.findings.length, saved.head], [`${url}#pullrequestreview-77`, { head: 'abc123', findings: [0, 1] }, { keep: 'me' }, 5, 'abc123'], 'the link and what went out; the rest as it was');
-  assert.ok(!fs.readdirSync(path.join(home, '.ghbus/reviews')).some(n => n.endsWith('.tmp')));
-  await until(async () => (await desk())[0].posted === `${url}#pullrequestreview-77`, 'the panel to hear of it');
-  assert.deepStrictEqual((await desk())[0].sent, { head: 'abc123', findings: [0, 1] });
-
-  stub.seen.length = 0;
-  assert.deepStrictEqual(await send({ findings: [2] }), [200, { url: `${url}#pullrequestreview-77` }]);
-  assert.deepStrictEqual(stub.seen.slice(1).map(s => [s[0], (s[3].comments ?? []).length, s[3].body]), [['POST', 1, ''], ['POST', 0, '`bad.ts:5` **minor** Refused']], 'GitHub refused the line: tried once more, all in the body');
-  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(home, '.ghbus/reviews/o__app__1.json'), 'utf8')).sent.findings, [0, 1, 2], 'what went out on this head adds up');
+  assert.deepStrictEqual(await send(), [204, null]);
+  assert.deepStrictEqual(lpr.asked, [['POST', '/desk-post-findings', 'application/json', { url, head: 'abc123', findings: [0, 2], note: 'Keep it short' }]], 'the file\'s indices in order, the head, the note');
+  assert.deepStrictEqual(await send({ note: undefined }), [204, null]);
+  assert.deepStrictEqual(lpr.asked[1][3].note, '', 'no note is an empty one');
+  assert.deepStrictEqual(gh.seen, [], 'no call to GitHub');
+  assert.strictEqual(file(), JSON.stringify(deskRecord), 'the desk writes what it posted, not Lantern');
 });
 
-const oneRecord = { '.ghbus/reviews/o__app__1.json': JSON.stringify({ repo: 'o/app', pr: 1, kind: 'review', status: 'ready', findings: [{ severity: 'major', title: 'A', file: 'a.ts', line: 1 }] }) };
-const sendOne = async base => { const r = await post(base, '/desk/post', { url: 'https://github.com/o/app/pull/1', head: '', findings: [0] }); return [r.status, await r.json()]; };
-
-test('with no account that can see the repo, the post says so in plain words', async t => {
-  const stub = await reviewStub(t), kc = keychain(JSON.stringify({ token: 'other' }));
-  const base = await serve(t, { ...oneRecord, 'data/settings.json': '{"githubAccounts":["octo"]}' }, () => {}, { LANTERN_SECURITY: kc.security, LANTERN_GITHUB_API: stub.url });
-  await until(async () => (await snapshot(base)).desk.records.length === 1, 'the record'); await stub.loaded();
-  assert.deepStrictEqual(await sendOne(base), [502, { error: 'No GitHub account signed in to Lantern can see o/app.' }]);
-  assert.deepStrictEqual(stub.seen.map(s => s[0]), ['GET'], 'it only looked');
-});
-
-test('a dry run says what it would post and calls nothing', async t => {
-  const stub = await reviewStub(t), kc = keychain(JSON.stringify({ token: 'good' }));
-  const base = await serve(t, { ...oneRecord, 'data/settings.json': '{"githubAccounts":["octo"]}' }, () => {}, { LANTERN_SECURITY: kc.security, LANTERN_GITHUB_API: stub.url, LANTERN_DRY_POST: '1' });
-  await until(async () => (await snapshot(base)).desk.records.length === 1, 'the record'); await stub.loaded();
-  assert.deepStrictEqual(await sendOne(base), [200, { url: 'https://github.com/o/app/pull/1#pullrequestreview-0' }]);
-  assert.deepStrictEqual(stub.seen, [], 'no call to GitHub');
-  await until(() => /^Dry post: o\/app#1 review, body 0 characters, 1 inline$/m.test(t.output()), 'the dry run to say what it would post');
+test('when no session holds the inbox, or lantern-pr is off or not answering, the panel hears why and nothing is sent', async t => {
+  const lpr = await deskStub(t);
+  lpr.status = 409;
+  const held = await deskServer(t, { LANTERN_PR_URL: lpr.url });
+  assert.deepStrictEqual(await held.send(), [502, { error: 'No session holds the review desk\'s inbox, so nothing was sent.' }]);
+  assert.strictEqual(lpr.asked.length, 1, 'lantern-pr was asked, and refused');
+  const off = await deskServer(t, { LANTERN_PR_URL: '' });
+  assert.deepStrictEqual(await off.send(), [502, { error: 'lantern-pr is off, so the desk can\'t be asked.' }]);
+  const closed = http.createServer(); await new Promise(r => closed.listen(0, '127.0.0.1', r)); const port = closed.address().port; await new Promise(r => closed.close(r));
+  const gone = await deskServer(t, { LANTERN_PR_URL: `http://127.0.0.1:${port}/events` });
+  assert.deepStrictEqual(await gone.send(), [502, { error: 'lantern-pr isn\'t answering, so nothing was sent.' }]);
+  assert.deepStrictEqual([held.gh.seen, off.gh.seen, gone.gh.seen], [[], [], []], 'no call to GitHub');
 });
 
 // Links into the detail panel: the app posts the lantern://review/<owner>/<repo>/<pr>#<anchor> it was opened with to /desk/show, which

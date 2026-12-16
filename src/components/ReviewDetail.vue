@@ -3,7 +3,7 @@
 // (ReviewsMenu.vue sets the store's `review`; the row is the popover's invoker, so the list stays open under it and Escape
 // steps back to it). It shows the verdict, the findings worst first (each linked to its line in the PR's diff), the ask and a
 // draft reply to copy, the follow-up posts, and the actions: open the PR, talk it over with the desk's session (when it is
-// running), dismiss the record, and at the far right post the ticked findings as a review (no button while none is ticked; its result sits beside it).
+// running), dismiss the record, and at the far right ask the desk to post the ticked findings, with an optional note (no button while none is ticked; its result sits beside it).
 // The ask links to the comment that makes it (askUrl). A finding's row steps into that finding on its own (its title is the button; it stretches over the row), in place of the record: its
 // severity, file and line linked into the diff, title, explanation (the desk's Markdown, else its one-line detail), the code it cites (POST
 // /desk/code: the PR's change around it, coloured, else the file at the audited head, else nothing but the link) and anything else the desk
@@ -23,7 +23,7 @@ const opened = ref<number | null>(null);
 const code = shallowRef<(Code | null)[]>([]); // per finding, in the record's order, once a finding has been opened (below)
 const request = computed(() => store.reviews.find(r => r.url === store.review));
 // each finding with its place in the record (which is how the server knows which ones to post, and what a link's #finding-<i> means) and its code
-const findings = computed(() => (rec.value?.findings ?? []).map((f, i) => ({ f, i, c: code.value[i] ?? null })).sort((a, b) => rank(a.f) - rank(b.f)));
+const findings = computed(() => (rec.value?.findings ?? []).flatMap((f, i) => f ? [{ f, i, c: code.value[i] ?? null }] : []).sort((a, b) => rank(a.f) - rank(b.f)));
 const rank = (f: Finding) => { const i = SEVERITIES.indexOf(f.severity); return i < 0 ? SEVERITIES.length : i; };
 const activity = computed(() => [...rec.value?.activity ?? []].sort((a, b) => b.at.localeCompare(a.at)));
 const when = (at: string) => `${ago(store.now - Date.parse(at))} ago`;
@@ -36,23 +36,41 @@ const sha256 = async (s: string) => [...new Uint8Array(await crypto.subtle.diges
 watch(findings, async fs => { hashes.value = new Map(await Promise.all([...new Set(fs.flatMap(({ f }) => f.file ? [f.file] : []))].map(async f => [f, await sha256(f)] as const))); }, { immediate: true });
 const lineUrl = (f: Finding) => { const h = f.file ? hashes.value.get(f.file) : undefined; return h && rec.value ? `${rec.value.url}/files#diff-${h}${/^\d+$/.test(String(f.line ?? '')) ? `R${f.line}` : ''}` : undefined; }; // a range or other text line shows, unanchored
 
-// Posting: the findings I tick go up as one review. Every finding starts ticked; ones already posted on this head are marked and not offered again.
+// Posting: the review desk writes and posts a review from the findings I tick. Every finding starts ticked; ones already posted on this head are marked and not offered again.
 const sent = computed(() => new Set(rec.value?.sent?.head === (rec.value?.head ?? '') ? rec.value?.sent?.findings : []));
 const checked = ref(new Set<number>());
 watch(() => `${rec.value?.url}|${rec.value?.head}|${[...sent.value]}`, () => {
   checked.value = new Set(findings.value.filter(({ i }) => !sent.value.has(i)).map(({ i }) => i));
 }, { immediate: true });
-const working = ref(false);
+const note = ref('');
 const result = ref<{ url: string } | { error: string } | null>(null);
 watch(() => `${rec.value?.url}|${rec.value?.head}`, () => { result.value = null; });
+// From the click the button says it's sending, until the desk writes a new `posted` (the review's link shows) or `postError` (its reason
+// shows), or DESK_WAIT passes with neither, which says so and offers the button again.
+const DESK_WAIT = 3 * 60_000;
+const waiting = shallowRef<{ url: string; posted: string | undefined; postError: string | undefined; timer: ReturnType<typeof setTimeout> } | null>(null);
+const sending = computed(() => waiting.value !== null && waiting.value.url === rec.value?.url);
+const answered = (shown: { url: string } | { error: string } | null) => {
+  if (waiting.value) clearTimeout(waiting.value.timer);
+  waiting.value = null;
+  result.value = shown;
+};
+watch(() => [rec.value?.posted, rec.value?.postError], ([posted, postError]) => {
+  if (!sending.value) return;
+  if (posted && posted !== waiting.value?.posted) answered({ url: posted });
+  else if (postError && postError !== waiting.value?.postError) answered({ error: postError });
+});
+onBeforeUnmount(() => { if (waiting.value) clearTimeout(waiting.value.timer); });
 async function send(r: DeskRecord) {
-  working.value = true;
+  const timer = setTimeout(() => { if (waiting.value?.timer === timer) answered(sending.value ? { error: 'The desk hasn\'t answered yet.' } : null); }, DESK_WAIT);
+  waiting.value = { url: r.url, posted: r.posted, postError: r.postError, timer };
   result.value = null;
   try {
-    const answer: unknown = await (await post('/desk/post', { url: r.url, head: r.head ?? '', findings: [...checked.value].sort((a, b) => a - b) })).json();
-    result.value = isRecord(answer) && isString(answer['url']) ? { url: answer['url'] } : { error: isRecord(answer) && isString(answer['error']) ? answer['error'] : 'Lantern could not post the review.' };
-  } catch { result.value = { error: 'Lantern could not reach its server.' }; }
-  working.value = false;
+    const res = await post('/desk/post', { url: r.url, head: r.head ?? '', findings: [...checked.value].sort((a, b) => a - b), note: note.value.trim() });
+    if (res.ok) { note.value = ''; return; }
+    const answer: unknown = await res.json();
+    answered({ error: isRecord(answer) && isString(answer['error']) ? answer['error'] : 'Lantern could not ask the desk.' });
+  } catch { answered({ error: 'Lantern could not reach its server.' }); }
 }
 
 const copied = ref(false);
@@ -68,7 +86,7 @@ watch(() => opened.value !== null && rec.value ? `${rec.value.url}|${rec.value.h
   if (!key || key === codeFor || !r) return;
   codeFor = key;
   code.value = [];
-  if (!r.head || !r.findings.some(f => f.file)) return;
+  if (!r.head || !r.findings.some(f => f?.file)) return;
   try {
     const answer = await post('/desk/code', { url: r.url });
     const got = answer.ok ? parseCode(await answer.json()) : [];
@@ -196,6 +214,7 @@ const dismiss = (r: DeskRecord) => { store.dismissReview(r); close(); };
       </ul>
     </template>
 
+    <input v-if="checked.size" v-model="note" class="ask-note" type="text" maxlength="4000" :disabled="sending" placeholder="A note for the desk (optional)" aria-label="A note for the desk">
     <div class="actions">
       <a class="link" :href="rec.url" target="_blank" rel="noopener">Open on GitHub</a>
       <button v-if="desk" class="link" title="Bring up the review desk's session" @click="post('/focus', { id: desk })">Talk it over</button>
@@ -203,7 +222,7 @@ const dismiss = (r: DeskRecord) => { store.dismissReview(r); close(); };
       <span v-if="checked.size || result" class="send">
         <span v-if="result && 'url' in result" role="status">Posted. <a :href="result.url" target="_blank" rel="noopener">See the review</a></span>
         <span v-else-if="result" class="error" role="alert">{{ result.error }}</span>
-        <button v-if="checked.size" class="primary" :disabled="working" @click="send(rec)">{{ working ? 'Posting' : `Post ${checked.size} as your review` }}</button>
+        <button v-if="checked.size" class="primary" :disabled="sending" @click="send(rec)">{{ sending ? 'Sending…' : `Ask the desk to post ${checked.size}` }}</button>
       </span>
     </div>
   </template>
