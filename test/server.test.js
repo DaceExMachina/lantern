@@ -12,6 +12,9 @@ const net = require('net');
 const { execFileSync, spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
+// Run from inside a Claude Code session, every process the tests spawn inherits that session's socket value, and the server claims launchd's children
+// carrying a session's value as that session's: it would take the outer session's dev servers and Lantern itself into the sessions counted here.
+delete process.env.CLAUDE_CODE_MESSAGING_SOCKET;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lantern-test-'));
 const BIN = path.join(tmp, 'lantern-server');
 test.before(() => execFileSync('swiftc', ['-Onone', '-o', BIN, ...fs.readdirSync(path.join(ROOT, 'app')).filter(f => f.endsWith('.swift') && f !== 'main.swift').map(f => 'app/' + f), 'test/server/main.swift'], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] }));
@@ -1858,8 +1861,8 @@ test('settings: a burst of saves leaves settings.json as the last one made it', 
   for (let round = 0; round < 20; round++) {
     await Promise.all(Array.from({ length: 40 }, (_, i) => post(base, '/settings', { reviewPriority: { 'https://github.com/o/r/pull/9': [1, 3, 0][i % 3] } })));
     const held = (await snapshot(base)).settings.reviewPriority;
-    await wait(100); // the write is off the main queue
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(saved, 'utf8')).reviewPriority, held, `round ${round}`);
+    // the writes are off the main queue and 40 deep, so how long they take to drain is the machine's; the file ends on `held` or never does
+    await until(() => JSON.stringify(JSON.parse(fs.readFileSync(saved, 'utf8')).reviewPriority) === JSON.stringify(held), `settings.json to reach ${JSON.stringify(held)} in round ${round}`, 5000);
   }
 });
 
