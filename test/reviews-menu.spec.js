@@ -10,6 +10,7 @@ import { createApp, nextTick } from 'vue';
 import NowPlaying from '../src/components/NowPlaying.vue';
 import ReviewDetail from '../src/components/ReviewDetail.vue';
 import ReviewsMenu from '../src/components/ReviewsMenu.vue';
+import { stacked } from '../src/scene/card';
 import { flyColour } from '../src/scene/fireflies';
 import { useLanternStore } from '../src/stores/lantern';
 import { parseDesk, parseSettings } from '../src/types';
@@ -113,11 +114,6 @@ test('the now playing widget gives way while the dropdown is open', async () => 
   playing.unmount();
 });
 
-test('the list is capped below the window drag strip, so it scrolls instead of running under the title bar', () => {
-  const css = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8').match(/^\s*#reviews \{[^}]*\}/m)?.[0];
-  assert.match(css, /max-height: calc\(100vh - 52px - max\(var\(--space-5\), var\(--titlebar\)\)\)/);
-});
-
 test('with review requests switched off in the settings there is no button, and it returns when they are on again', async () => {
   store.reviews = [{ url: 'https://github.com/o/app/pull/2', label: 'app#2', title: 'Fix it', need: 'waiting' }];
   await nextTick();
@@ -127,6 +123,35 @@ test('with review requests switched off in the settings there is no button, and 
   assert.ok(!document.getElementById('reviews'));
   store.settings = parseSettings({ reviews: true }); await nextTick();
   assert.ok(button());
+});
+
+// Stacks come from branches alone: a PR whose base is another listed PR's head, in the same repo, sits under it.
+test('stacked gathers a chain from its root down, under it at one level, and leaves unrelated PRs alone', () => {
+  const pr = (repo, n, head, base) => ({ url: `https://github.com/acme/${repo}/pull/${n}`, head, base });
+  const list = [
+    pr('app', 3, 'c', 'b'), // the chain's tip comes first, so the chain is listed here
+    pr('app', 9, 'solo', 'main'), // no relation
+    pr('app', 1, 'a', 'main'), // the chain's root
+    pr('app', 7, 'x', 'gone'), // its parent isn't listed: a root
+    pr('app', 2, 'b', 'a'),
+    pr('widgets', 4, 'feat', 'main'), pr('gadgets', 5, 'next', 'feat'), // the same branch name in two repos: no stack
+    { url: 'https://github.com/acme/app/pull/8' }, // no branches (a desk record's row)
+  ];
+  assert.deepStrictEqual(stacked(list).map(p => `${p.url.split('/').at(-3)}#${p.url.split('/').at(-1)}${p.under ? ' under' : ''}`),
+    ['app#1', 'app#2 under', 'app#3 under', 'app#9', 'app#7', 'widgets#4', 'gadgets#5', 'app#8']);
+  assert.strictEqual(stacked([pr('app', 1, 'a', 'b'), pr('app', 2, 'b', 'a')]).length, 2, 'branches that loop are each listed once');
+});
+
+test('a stacked PR\'s row sits under its root, indented one step however deep, and the stack follows its most urgent PR', async () => {
+  const pr = (n, head, base, need = 'waiting') => ({ url: `https://github.com/acme/widgets/pull/${n}`, label: `widgets#${n}`, title: `T${n}`, need, head, base });
+  store.reviews = [pr(1, 'a', 'main'), pr(2, 'b', 'a'), pr(3, 'c', 'b', 'failing'), pr(4, 'd', 'main', 'changes')];
+  await nextTick();
+  const shown = () => [...document.querySelectorAll('#reviews .row')].map(r => `${r.dataset.url.split('/').at(-1)}${r.classList.contains('under') ? ' under' : ''}`);
+  assert.deepStrictEqual(shown(), ['1', '2 under', '3 under', '4'], 'widgets#3 is failing, worse than #4\'s changes, so its stack comes first');
+  store.settings = parseSettings({ reviewPriority: { [pr(4).url]: 0 } }); await nextTick();
+  assert.deepStrictEqual(shown(), ['4', '1', '2 under', '3 under'], 'a stack never splits: #4 goes first and the chain stays together');
+  const css = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
+  assert.match(css, /#reviews \.row\.under \.go \{ padding-left: calc\(var\(--space-2\) \+ var\(--space-4\)\); \}/, 'one step in, from the tokens');
 });
 
 test('a review\'s priority defaults to normal, is picked directly from four icons, and sorts the list, highest (0) first, then worst first', async () => {
@@ -219,6 +244,17 @@ test('a request with a desk record says where the audit stands beside its title 
   assert.strictEqual(store.review, rec(1).url, 'the detail panel shows its record');
 });
 
+test('the action row is pinned to the bottom of the scrolling panel, flush with its edge and opaque over what scrolls under it', () => {
+  const css = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
+  const rule = css.match(/^\s*#review \.actions \{([^}]*)\}/m)?.[1];
+  assert.ok(rule, 'found the #review .actions rule');
+  assert.match(rule, /position: sticky;/);
+  assert.match(rule, /bottom: calc\(-1 \* var\(--space-4\)\);/, 'at the panel\'s edge: sticky measures from inside its padding');
+  assert.match(rule, /background: var\(--night\);/, 'opaque: the panel\'s --surface is 96% and lets the text under it show');
+  assert.match(rule, /margin: 0 calc\(-1 \* var\(--space-4\)\) calc\(-1 \* var\(--space-4\)\);/, 'out over the panel\'s padding (#review\'s --space-4)');
+  assert.match(css, /\.flyup:popover-open \{[^}]*overflow-y: auto;/, 'the panel is the scroller the row sticks in');
+});
+
 test('the status sits beside the title, which clips first, so the author line keeps its room', () => {
   const css = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8');
   assert.match(css, /#reviews \.top \{ display: flex;/);
@@ -308,16 +344,16 @@ describe('the detail panel', () => {
     assert.ok(!panel().querySelector('p a'), 'no askUrl: no link');
   });
 
-  test('findings can be ticked and posted as one review: blockers and majors start ticked, the button counts them, and what went out is marked posted', async () => {
+  test('findings can be ticked and posted as one review: every unposted finding starts ticked, the button counts them, and what went out is marked posted', async () => {
     const findings = [{ severity: 'nit', title: 'Typo' }, { severity: 'blocker', file: 'a.ts', line: 3, title: 'Race' }, { severity: 'major', title: 'No file' }, { severity: 'minor', title: 'Naming' }];
     desk([rec(1, { findings })]);
     store.review = rec(1).url; await nextTick();
     const boxes = () => [...panel().querySelectorAll('.findings input')], go = () => panel().querySelector('.actions .primary');
-    assert.deepStrictEqual(boxes().map(b => b.checked), [true, true, false, false], 'worst first: blocker and major ticked, minor and nit not');
-    assert.deepStrictEqual([go().textContent, go().disabled], ['Post 2 as your review', false]);
+    assert.deepStrictEqual(boxes().map(b => b.checked), [true, true, true, true], 'worst first: every severity starts ticked, minor and nit too');
+    assert.deepStrictEqual([go().textContent, go().disabled], ['Post 4 as your review', false]);
     assert.strictEqual(panel().querySelector('.actions').lastElementChild, go().parentElement, 'in the actions row, at the far right');
     boxes()[2].click(); await nextTick();
-    assert.strictEqual(go().textContent, 'Post 3 as your review');
+    assert.strictEqual(go().textContent, 'Post 3 as your review', 'unticking the minor');
     for (const b of boxes().filter(b => b.checked)) { b.click(); await nextTick(); } // a click at a time, as a person does
     assert.ok(!go(), 'nothing ticked: no button at all');
     boxes()[0].click(); await nextTick(); boxes()[3].click(); await nextTick();
@@ -333,8 +369,8 @@ describe('the detail panel', () => {
     assert.strictEqual(panel().querySelector('.send a').href, 'https://github.com/o/app/pull/1#pullrequestreview-5');
     desk([rec(1, { findings, posted: 'https://github.com/o/app/pull/1#pullrequestreview-5', sent: { head: 'h', findings: [0, 1] } })]); await nextTick();
     assert.deepStrictEqual([boxes().length, [...panel().querySelectorAll('.findings input:disabled')].map(c => c.getAttribute('aria-label'))], [4, ['Already posted', 'Already posted']], 'sent ones are marked, not offered');
-    assert.deepStrictEqual(boxes().filter(b => !b.disabled).map(b => b.checked), [true, false], 'only the unsent two can be ticked');
-    assert.strictEqual(go().textContent, 'Post 1 as your review', 'the unsent major is ticked again');
+    assert.deepStrictEqual(boxes().filter(b => !b.disabled).map(b => b.checked), [true, true], 'only the unsent two can be ticked, both starting ticked');
+    assert.strictEqual(go().textContent, 'Post 2 as your review', 'the unsent major and minor are ticked again');
     desk([rec(1, { findings, head: 'h2', sent: { head: 'h', findings: [0, 1] } })]); await nextTick();
     assert.strictEqual(boxes().length, 4, 'new commits: everything is offered again');
   });

@@ -12,7 +12,7 @@ let CLIENT_ID = "Iv23liGsGuBVmd5HoOSn", KEYCHAIN = "lantern-pr"
 // Where GitHub lives and which `security` to run, so a test can point them at stand-ins (never the real Keychain).
 let GH_WEB = ProcessInfo.processInfo.environment["LANTERN_GITHUB_WEB"] ?? "https://github.com", GH_API = ProcessInfo.processInfo.environment["LANTERN_GITHUB_API"] ?? "https://api.github.com"
 let SECURITY = ProcessInfo.processInfo.environment["LANTERN_SECURITY"] ?? "/usr/bin/security"
-let PR_GQL = "url number title state isDraft createdAt updatedAt reviewDecision headRefName author { login } repository { name nameWithOwner } reviews(last: 20) { nodes { author { __typename login } state submittedAt } } comments(last: 20) { nodes { author { __typename login } createdAt } } commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { status } } } } } } }"
+let PR_GQL = "url number title state isDraft createdAt updatedAt reviewDecision headRefName baseRefName author { login } repository { name nameWithOwner } reviews(last: 20) { nodes { author { __typename login } state submittedAt } } comments(last: 20) { nodes { author { __typename login } createdAt } } commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { status } } } } } } }"
 // GitHub's GraphQL gives up after about 10 seconds and `mine` and `reviews` with all their fields take longer than that past ~50 PRs,
 // so they come a page at a time: the first query also carries closed, reviewed and requestedClosed, the rest only the next pages.
 // `login` is whose review requests count: `@me`, or `githubLogin` in the settings, for a gh whose account is an agent's rather than
@@ -242,7 +242,8 @@ extension LanternServer {
                 }
                 for (name, assigned) in [("reviews", false), ("assigned", true)] {
                     for p in (data?[name] as? JSON)?["nodes"] as? [JSON] ?? [] where truthy(p["url"]) {
-                        var review: JSON = ["url": p["url"]!, "title": p["title"] ?? NSNull(), "label": "\(str((p["repository"] as? JSON)?["name"]))#\(str(p["number"]))", "author": (p["author"] as? JSON)?["login"] ?? NSNull(), "need": prNeed(shaped(p))]
+                        var review: JSON = ["url": p["url"]!, "title": p["title"] ?? NSNull(), "label": "\(str((p["repository"] as? JSON)?["name"]))#\(str(p["number"]))", "author": (p["author"] as? JSON)?["login"] ?? NSNull(), "need": prNeed(shaped(p)),
+                                            "head": p["headRefName"] ?? NSNull(), "base": p["baseRefName"] ?? NSNull()] // its branches, which stack the list (ReviewsMenu.vue)
                         if assigned { review["assigned"] = true; assignedOnly[str(p["url"])] = review } else { wanted[str(p["url"])] = review }
                     }
                 }
