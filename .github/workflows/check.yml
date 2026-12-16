@@ -21,6 +21,11 @@ jobs:
   types:
     if: github.event.action != 'labeled' || github.event.label.name == 'run-ci'
     timeout-minutes: 12 # GitHub cancels at 15 and drops the log of a cancelled job; failing sooner keeps it
+    # one group per PR: a push or run-ci re-run replaces the queued or running one. Job-level, so a skipped
+    # job (another label added) never joins the group and cancels a real run. main pushes queue instead.
+    concurrency:
+      group: check-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: macos-latest # package.json says os: darwin, so npm ci refuses on Linux
     steps:
       - uses: actions/checkout@v4
@@ -30,14 +35,6 @@ jobs:
       - run: npm run build
       - run: npm run check # vue-tsc
       - run: npm test # node:test (builds the Swift server headless and replays hook events against it), then vitest run
-  swift:
-    if: github.event.action != 'labeled' || github.event.label.name == 'run-ci'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Lantern.app compiles
-        run: swiftc -typecheck app/*.swift
-      - name: The now playing helper compiles
-        run: swiftc -typecheck -parse-as-library app/helper/NowPlayingHelper.swift
-      - name: The screensaver compiles
-        run: swiftc -typecheck screensaver/LanternView.swift
+      # the server tests build every app/ file except main.swift, so typecheck the window app whole, and the helper (tests only build a fake)
+      - run: swiftc -typecheck app/*.swift
+      - run: swiftc -typecheck -parse-as-library app/helper/NowPlayingHelper.swift

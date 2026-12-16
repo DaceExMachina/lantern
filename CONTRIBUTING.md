@@ -139,7 +139,7 @@ npm run snapshots -- --update
 
 It needs macOS, so it isn't part of `npm test` or CI. The pictures were made on a Retina Mac, and a Mac with a different screen may draw a few pixels differently. If a scene fails before you've changed anything, run `--update` on main first and compare against that.
 
-CI ([`.github/workflows/check.yml`](.github/workflows/check.yml)) runs the build, the type check and the tests on every pull request and push to main, and makes sure the app and the screensaver compile.
+CI ([`.github/workflows/check.yml`](.github/workflows/check.yml)) runs the build, the type check and the tests on every pull request and push to main, in one macOS job (the tests compile the screensaver; two extra steps typecheck the app and the now playing helper). A new push to a PR cancels its earlier run.
 
 ## Design tokens
 
