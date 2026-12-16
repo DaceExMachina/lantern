@@ -459,7 +459,6 @@ final class LanternServer {
             if !github(r["url"]) { r["url"] = "https://github.com/\(repo)/pull/\(pr)" }
             if !github(r["posted"]) { r["posted"] = nil }
             if !github(r["askUrl"]) { r["askUrl"] = nil }
-            if let found = r["findings"] as? [Any] { r["findings"] = found.filter(validFinding) } // so the page's indices are the file's
             if let posts = r["activity"] as? [Any] { r["activity"] = posts.map { p -> Any in guard var p = p as? JSON else { return p }; if !github(p["url"]) { p["url"] = nil }; return p } }
             return r
         }.sorted { str($0["lastActivity"] ?? $0["at"]) > str($1["lastActivity"] ?? $1["at"]) }

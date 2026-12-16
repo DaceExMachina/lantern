@@ -348,6 +348,9 @@
   #review .primary:disabled { cursor: default; color: var(--ink-faint); border-color: var(--line-soft); } /* while it posts */
   #review .primary:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; }
   #review .error { color: var(--pr-failing); }
+  #review .ask-note { all: unset; box-sizing: border-box; width: 100%; margin-top: var(--space-3); padding: var(--space-1) var(--space-2); border: 1px solid var(--line-soft); border-radius: var(--radius-md); background: var(--surface-tray); color: var(--ink); }
+  #review .ask-note::placeholder { color: var(--ink-faint); }
+  #review .ask-note:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; }
   #review .where { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-dim); }
   #review :is(.what, .detail, .excerpt) { display: block; }
   #review .what { color: var(--ink-strong); }
