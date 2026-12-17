@@ -50,6 +50,6 @@ const cancel = () => { if (!demo.value) post('/github', { cancel: true }); };
     </template>
     <button v-else @click="post('/github', { connect: true })">{{ accounts.length ? 'Connect another account' : 'Connect an account' }}</button>
     <div class="dim">Read-only: pull requests, checks and statuses. Tokens stay in your Keychain.</div>
-    <a href="https://github.com/apps/lantern-pr/installations/new" target="_blank" rel="noopener">Install the app on your account or orgs</a>
+    <a href="https://github.com/apps/lantern-connect/installations/new" target="_blank" rel="noopener">Install the app on your account or orgs</a>
   </section>
 </template>

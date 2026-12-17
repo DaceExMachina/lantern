@@ -791,6 +791,8 @@ const STATE_TABLE = [
   ['a Stop listing an agent that already finished', [UPS, { ...STOP, ...AGENT_TASK }], 'waiting', 'Finished its turn'],
   ['a Stop listing a task the session didn\'t start', [UPS, { ...STOP, background_tasks: [{ ...SERVER, id: 'b9' }], transcript_path: '' }], 'waiting', 'Finished its turn'],
   ['a turn ending with a lantern-pr watch running', [UPS, { ...STOP, ...watch('lantern-pr watch --owner x') }], 'waiting', 'Finished its turn'],
+  ['a turn ending with a firefly watch running', [UPS, { ...STOP, ...watch('firefly watch --owner x') }], 'waiting', 'Finished its turn'],
+  ['a turn ending with a firefly watch run by its full path', [UPS, { ...STOP, ...watch('/Users/me/.local/bin/firefly watch --owner x') }], 'waiting', 'Finished its turn'],
   ['a turn ending with a lantern-pr watch run by its full path', [UPS, { ...STOP, ...watch('/Users/me/.local/bin/lantern-pr watch --owner x') }], 'waiting', 'Finished its turn'],
   ['a subagent asking for permission', [UPS, { ...AGENT, hook_event_name: 'PermissionRequest', tool_name: 'Bash' }], 'waiting', 'Wants permission to use Bash'],
   ['a question in a dialog', [UPS, ev('Notification', { notification_type: 'elicitation_dialog', message: 'Pick one' })], 'waiting', 'Pick one'],
@@ -1589,7 +1591,7 @@ test('stats: a session the hooks bring back still owns the PRs it created', asyn
   assert.deepStrictEqual(prChanges(path.join(home, 'data/stats.sqlite')), [{ session: id, url: prUrl(1), change: 'appeared' }], 'no stray, no second appeared');
 });
 
-// A session parked on lantern-pr's channel (it wakes the session when the checks finish) ends its turn with nothing open:
+// A session parked on firefly's channel (it wakes the session when the checks finish) ends its turn with nothing open:
 // "Nothing yet. Your review request comes when CI is green." While a check run is going on its PR, that's waiting on CI, not
 // on me, through the idle nudge too; once a refresh sees them done, it's a finished turn on me. `ciRepo` is a session in a
 // repo on branch feat, whose PR 1 has its checks at `checks` (a rollup as GitHub's query answers it); `setChecks` changes
@@ -1807,7 +1809,7 @@ test('reviews: each PR asking for my review carries its need', async t => {
 test('POST /desk/priority sets one PR\'s priority, leaving the rest; 2 clears; a bad value or url is 400; an ended PR is not kept; pages hear it', async t => {
   const a = 'https://github.com/o/r/pull/1', b = 'https://github.com/o/r/pull/2', ended = 'https://github.com/o/r/pull/7';
   const files = { 'data/settings.json': JSON.stringify({ reviewPriority: { [a]: 1 } }),
-    '.ghbus/reviews/o__r__7.json': JSON.stringify({ repo: 'o/r', pr: 7, title: 'x', kind: 'review', status: 'ready', head: 'h', at: '2026-11-01T10:00:00Z', closed: { state: 'merged', at: '2026-11-02T10:00:00Z' } }) };
+    '.firefly/reviews/o__r__7.json': JSON.stringify({ repo: 'o/r', pr: 7, title: 'x', kind: 'review', status: 'ready', head: 'h', at: '2026-11-01T10:00:00Z', closed: { state: 'merged', at: '2026-11-02T10:00:00Z' } }) };
   const base = await serve(t, files);
   await until(async () => (await snapshot(base)).desk?.records?.length === 1, 'the desk record');
   const set = async body => (await post(base, '/desk/priority', body)).status, held = async () => (await snapshot(base)).settings.reviewPriority;
@@ -1833,7 +1835,7 @@ test('POST /desk/priority sets one PR\'s priority, leaving the rest; 2 clears; a
 test('reviews: a priority is kept in settings.json, defaults to 2 (not stored), survives a restart, outlives leaving the list, and drops once its PR is merged or closed', async t => {
   const { gh, repo } = ghRepo([]);
   const files = { 'data/settings.json': '{"reviewPriority": {"https://github.com/o/r/pull/9": 0}}',
-    '.ghbus/reviews/o__r__7.json': JSON.stringify({ repo: 'o/r', pr: 7, title: 'x', kind: 'review', status: 'ready', head: 'h', at: '2026-11-01T10:00:00Z', closed: { state: 'merged', at: '2026-11-02T10:00:00Z' } }) };
+    '.firefly/reviews/o__r__7.json': JSON.stringify({ repo: 'o/r', pr: 7, title: 'x', kind: 'review', status: 'ready', head: 'h', at: '2026-11-01T10:00:00Z', closed: { state: 'merged', at: '2026-11-02T10:00:00Z' } }) };
   fs.writeFileSync(path.join(path.dirname(gh), 'prs.json'), JSON.stringify({ data: { mine: { nodes: [] }, closed: { nodes: [] }, reviews: { nodes: [prNode(1, iso(Date.now())), prNode(3, iso(Date.now()))] } } }));
   const home = { home: null };
   const base = await serve(t, files, h => { home.home = h; }, { LANTERN_GH: gh });
@@ -2212,7 +2214,7 @@ test('a session\'s PRs carry when each was opened', async t => {
   const s = await until(async () => (await snapshot(base)).sessions.find(x => x.id === 's1' && x.github?.length), 'the session\'s PR');
   assert.deepStrictEqual(s.github.map(p => [p.url, p.createdAt]), [[prUrl(1), opened]]);
 });
-// A stand-in lantern-pr: an event stream the server subscribes to. `send` writes an event to every open stream. With `flap`,
+// A stand-in firefly: an event stream the server subscribes to. `send` writes an event to every open stream. With `flap`,
 // each stream ends as soon as it starts, before saying anything.
 async function fakeLanternPR(t, flap = false) {
   const streams = new Set();
@@ -2251,9 +2253,9 @@ const settled = async calls => {
 };
 const lines = (t, re) => t.output().split('\n').filter(l => re.test(l));
 
-test('a lantern-pr event about a PR refreshes GitHub within a couple of seconds, an issue\'s comment doesn\'t', async t => {
-  const bus = await fakeLanternPR(t), { calls } = await counted(t, { LANTERN_PR_URL: bus.url });
-  await until(() => lines(t, /^lantern-pr connected/).length, 'the server to subscribe');
+test('a firefly event about a PR refreshes GitHub within a couple of seconds, an issue\'s comment doesn\'t', async t => {
+  const bus = await fakeLanternPR(t), { calls } = await counted(t, { FIREFLY_URL: bus.url });
+  await until(() => lines(t, /^firefly connected/).length, 'the server to subscribe');
   await settled(calls);
   const before = calls();
   bus.send('issue_comment', { issue: { number: 3 } });
@@ -2263,9 +2265,9 @@ test('a lantern-pr event about a PR refreshes GitHub within a couple of seconds,
   await until(() => calls() > before, 'the event to refresh', 5000);
 });
 
-test('a burst of lantern-pr events is one refresh', async t => {
-  const bus = await fakeLanternPR(t), { calls } = await counted(t, { LANTERN_PR_URL: bus.url });
-  await until(() => lines(t, /^lantern-pr connected/).length, 'the server to subscribe');
+test('a burst of firefly events is one refresh', async t => {
+  const bus = await fakeLanternPR(t), { calls } = await counted(t, { FIREFLY_URL: bus.url });
+  await until(() => lines(t, /^firefly connected/).length, 'the server to subscribe');
   await settled(calls);
   const before = calls();
   for (let i = 0; i < 10; i++) bus.send('check_run');
@@ -2274,23 +2276,23 @@ test('a burst of lantern-pr events is one refresh', async t => {
   assert.strictEqual(calls(), before + 1);
 });
 
-// A lantern-pr that answers and hangs up at once (restarting, say) is no connection: each try waits longer than the last,
+// A firefly that answers and hangs up at once (restarting, say) is no connection: each try waits longer than the last,
 // none is logged as connected, and none brings a refresh.
-test('a lantern-pr that keeps hanging up straight away is retried with backoff, quietly, with no refreshes', async t => {
-  const bus = await fakeLanternPR(t, true), { calls } = await counted(t, { LANTERN_PR_URL: bus.url });
+test('a firefly that keeps hanging up straight away is retried with backoff, quietly, with no refreshes', async t => {
+  const bus = await fakeLanternPR(t, true), { calls } = await counted(t, { FIREFLY_URL: bus.url });
   await settled(calls);
   const before = calls(), tries = bus.connections();
   await wait(7000); // backing off from 1s, doubling, is at most 3 more tries in 7s; without it, about 7
   assert.ok(bus.connections() - tries <= 3, `${bus.connections() - tries} tries in 7s`);
   assert.strictEqual(calls(), before, 'no refreshes');
-  assert.deepStrictEqual(lines(t, /lantern-pr/), []);
+  assert.deepStrictEqual(lines(t, /firefly/), []);
 });
 
-test('without lantern-pr the server refreshes GitHub as before and logs nothing about it', async t => {
+test('without firefly the server refreshes GitHub as before and logs nothing about it', async t => {
   const { base, calls } = await counted(t); // the harness turns the stream off; counted waits for a refresh
   assert.ok(calls() && (await snapshot(base)).sessions.length, 'the server refreshed and still answers');
   await wait(3000); // a few tries, had it been on
-  assert.deepStrictEqual(lines(t, /lantern-pr/), []);
+  assert.deepStrictEqual(lines(t, /firefly/), []);
 });
 
 // What the card shows of an agent: its job from the meta file, its model by name from its transcript's `model` attachment (a real
@@ -2767,9 +2769,9 @@ test('old snooze lists come back as snoozed until woken', async t => {
   assert.deepStrictEqual([saved.snoozed.sort(), saved.snoozedForGood], [['s1', 's2', 's3'], undefined]);
 });
 
-// The harness (also the preview's server) must not reach the real lantern-pr on this Mac. Listen on its default address if
+// The harness (also the preview's server) must not reach the real firefly on this Mac. Listen on its default address if
 // we can; if the real one holds it, its connection would be logged instead.
-test('the test server does not connect to the default lantern-pr stream', async t => {
+test('the test server does not connect to the default firefly stream', async t => {
   let hits = 0;
   const trap = http.createServer((req, res) => { hits++; res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write(': hello\n\n'); });
   const ours = await new Promise(r => trap.once('error', () => r(false)).listen(8788, '127.0.0.1', () => r(true)));
@@ -2777,8 +2779,8 @@ test('the test server does not connect to the default lantern-pr stream', async 
   await serve(t);
   await wait(2500);
   assert.strictEqual(hits, 0, 'nothing connected to the default stream');
-  assert.deepStrictEqual(lines(t, /lantern-pr/), []);
-  if (!ours) t.diagnostic('8788 was taken (the real lantern-pr?), so only the log was checked');
+  assert.deepStrictEqual(lines(t, /firefly/), []);
+  if (!ours) t.diagnostic('8788 was taken (the real firefly?), so only the log was checked');
 });
 
 // Two Claude config folders (a personal ~/.claude and a work ~/.claude-work) show in one lantern. Where the work one's
@@ -2993,14 +2995,15 @@ test('a seeded session waiting on its own background shell is paused, not landed
     stopped: watching(launch('bk0eb85kg', 5), { type: 'user', cwd: '/work', toolUseResult: { message: 'Successfully stopped task: bk0eb85kg (gh pr checks)', task_id: 'bk0eb85kg' } }),
     old: watching(launch('bk0eb85kg', 31)),
     monitor: watching(launch('bmon', 5, 'taskId'), notice('bmon', '<summary>Monitor event: "CI"</summary>\n<event>unit|success</event>')),
-    // a `lantern-pr watch` isn't open work, fresh or not: the launch answers the Bash call that ran it
+    // a `firefly watch` (or its old name, `lantern-pr watch`, which old transcripts keep) isn't open work, fresh or not: the launch answers the Bash call that ran it
     prWatch: watching({ type: 'assistant', cwd: '/work', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: '~/.local/bin/lantern-pr watch --owner x', run_in_background: true } }] } }, launch('bw1', 5)),
+    fireflyWatch: watching({ type: 'assistant', cwd: '/work', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: '~/.local/bin/firefly watch --owner x', run_in_background: true } }] } }, launch('bw1', 5)),
   };
   const names = Object.keys(cases);
   const base = await serve(t, Object.assign({}, ...names.map((n, i) => transcript(UUID(i), cases[n]))));
   const sessions = await until(async () => { const s = (await snapshot(base)).sessions; return s.length === names.length && s; }, 'every transcript to be seeded');
   assert.deepStrictEqual(Object.fromEntries(names.map((n, i) => [n, sessions.find(s => s.id === UUID(i)).state])),
-    { running: 'paused', completed: 'waiting', stopped: 'waiting', old: 'waiting', monitor: 'paused', prWatch: 'waiting' }); // old: open but past TASK_FRESH_MS, so it's a finished turn
+    { running: 'paused', completed: 'waiting', stopped: 'waiting', old: 'waiting', monitor: 'paused', prWatch: 'waiting', fireflyWatch: 'waiting' }); // old: open but past TASK_FRESH_MS, so it's a finished turn
   assert.strictEqual(sessions.find(s => s.id === UUID(0)).note, 'Waiting on 1 background task');
 });
 
@@ -3454,22 +3457,22 @@ test('usage: with systemStats off nothing is sampled or sent', async t => {
   assert.deepStrictEqual(blocks.concat(blocks.opening).filter(b => b.startsWith('event: usage')), []);
 });
 
-// The review desk (the review-desk skill) leaves one record per PR in ~/.ghbus/reviews. The server sends them newest first (a follow-up
+// The review desk (the review-desk skill) leaves one record per PR in ~/.firefly/reviews. The server sends them newest first (a follow-up
 // by its newest post), each with its PR's url, skips a file that isn't a whole record, keeps a link only when it goes to GitHub,
-// notices a new file, and sends the inbox session (lantern-pr's ~/.ghbus/inbox) along. What the page remembers per PR (when it last
+// notices a new file, and sends the inbox session (firefly's ~/.firefly/inbox) along. What the page remembers per PR (when it last
 // opened a record, when it dismissed one) is kept only for PRs still listed, a priority until its PR ends; the desk's files are never touched.
 test('the review desk\'s records are read, newest first, with half files skipped, the inbox along, and what the page keeps about them pruned', async t => {
   const rec = (pr, at, more = {}) => JSON.stringify({ repo: 'o/app', pr, title: `PR ${pr}`, kind: 'review', status: 'ready', head: `h${pr}`, at, ...more });
   let home;
   const base = await serve(t, {
-    '.ghbus/inbox': 'desk-session\n',
-    '.ghbus/reviews/o__app__1.json': rec(1, '2026-11-01T10:00:00Z', { url: 'https://github.com/O/App/pull/1', posted: 'https://github.com/O/App/pull/1#c9', askUrl: 'https://github.com/O/App/pull/1#issuecomment-7' }),
-    '.ghbus/reviews/o__app__2.json': rec(2, '2026-11-03T10:00:00Z', { kind: 'mention', head: undefined, url: 'javascript:alert(1)', posted: 'http://evil.example/x', askUrl: 'javascript:alert(2)', closed: { state: 'merged', at: '2026-11-03T11:00:00Z' } }),
-    '.ghbus/reviews/o__app__6.json': rec(6, '2026-11-02T10:00:00Z', { kind: 'followup', head: undefined, lastActivity: '2026-11-03T12:00:00Z',
+    '.firefly/inbox': 'desk-session\n',
+    '.firefly/reviews/o__app__1.json': rec(1, '2026-11-01T10:00:00Z', { url: 'https://github.com/O/App/pull/1', posted: 'https://github.com/O/App/pull/1#c9', askUrl: 'https://github.com/O/App/pull/1#issuecomment-7' }),
+    '.firefly/reviews/o__app__2.json': rec(2, '2026-11-03T10:00:00Z', { kind: 'mention', head: undefined, url: 'javascript:alert(1)', posted: 'http://evil.example/x', askUrl: 'javascript:alert(2)', closed: { state: 'merged', at: '2026-11-03T11:00:00Z' } }),
+    '.firefly/reviews/o__app__6.json': rec(6, '2026-11-02T10:00:00Z', { kind: 'followup', head: undefined, lastActivity: '2026-11-03T12:00:00Z',
       activity: [{ at: '2026-11-03T12:00:00Z', author: 'sam', url: 'https://github.com/o/app/pull/6#c1' }, { at: '2026-11-03T11:00:00Z', author: 'eve', url: 'file:///etc/passwd' }] }),
-    '.ghbus/reviews/o__app__3.json': '{"repo": "o/app", "pr": 3, "sta',
-    '.ghbus/reviews/o__app__4.json': '[1, 2]',
-    '.ghbus/reviews/notes.txt': 'not a record',
+    '.firefly/reviews/o__app__3.json': '{"repo": "o/app", "pr": 3, "sta',
+    '.firefly/reviews/o__app__4.json': '[1, 2]',
+    '.firefly/reviews/notes.txt': 'not a record',
   }, h => home = h);
   const desk = async () => (await snapshot(base)).desk;
   const first = await desk();
@@ -3479,7 +3482,7 @@ test('the review desk\'s records are read, newest first, with half files skipped
   assert.deepStrictEqual(first.records[1].closed, { state: 'merged', at: '2026-11-03T11:00:00Z' }, 'closed goes through as written');
   assert.deepStrictEqual(first.records[0].activity.map(a => a.url ?? null), ['https://github.com/o/app/pull/6#c1', null], 'a post\'s link only to GitHub');
   assert.strictEqual(first.inbox, 'desk-session');
-  fs.writeFileSync(path.join(home, '.ghbus/reviews/o__app__5.json'), rec(5, '2026-11-04T10:00:00Z'));
+  fs.writeFileSync(path.join(home, '.firefly/reviews/o__app__5.json'), rec(5, '2026-11-04T10:00:00Z'));
   await until(async () => (await desk()).records[0].pr === 5, 'a new file to show up');
   const set = async body => (await post(base, '/settings', body)).status;
   const url6 = 'https://github.com/o/app/pull/6', gone = 'https://github.com/o/app/pull/99';
@@ -3490,15 +3493,15 @@ test('the review desk\'s records are read, newest first, with half files skipped
   }
   assert.strictEqual(await set({ reviewPriority: { [url6]: 0, [gone]: 1 } }), 204);
   assert.deepStrictEqual((await snapshot(base)).settings.reviewPriority, { [url6]: 0, [gone]: 1 }, 'a priority outlives its PR leaving the list (only a merged or closed PR drops it)');
-  assert.ok(fs.existsSync(path.join(home, '.ghbus/reviews/o__app__6.json')), 'the desk\'s file is still there');
+  assert.ok(fs.existsSync(path.join(home, '.firefly/reviews/o__app__6.json')), 'the desk\'s file is still there');
   assert.ok((await desk()).records.some(r => r.pr === 6), 'the record is still sent: the page hides it');
-  fs.rmSync(path.join(home, '.ghbus/inbox'));
+  fs.rmSync(path.join(home, '.firefly/inbox'));
   await until(async () => (await desk()).inbox === null, 'the inbox released');
 });
 
 // The detail panel's "Ask the desk to post" (POST /desk/post): Lantern posts nothing to GitHub. It checks the ticked findings against the
-// desk's record and hands them, with my note, to lantern-pr's POST /desk-post-findings (beside its /events), which passes them to the
-// session holding its inbox. Against stand-ins: a GitHub that records every call, and a lantern-pr that records what it's asked.
+// desk's record and hands them, with my note, to firefly's POST /desk-post-findings (beside its /events), which passes them to the
+// session holding its inbox. Against stand-ins: a GitHub that records every call, and a firefly that records what it's asked.
 async function recordingGitHub(t) {
   const seen = [], polls = [];
   const stub = http.createServer((req, res) => {
@@ -3531,19 +3534,19 @@ const deskRecord = { repo: 'o/app', pr: 1, title: 'T', kind: 'review', status: '
 async function deskServer(t, extra) {
   const gh = await recordingGitHub(t), kc = keychain(JSON.stringify({ token: 'good' }));
   let home;
-  const base = await serve(t, { 'data/settings.json': '{"githubAccounts":["octo"]}', '.ghbus/reviews/o__app__1.json': JSON.stringify(deskRecord) }, h => home = h,
+  const base = await serve(t, { 'data/settings.json': '{"githubAccounts":["octo"]}', '.firefly/reviews/o__app__1.json': JSON.stringify(deskRecord) }, h => home = h,
     { LANTERN_SECURITY: kc.security, LANTERN_GITHUB_API: gh.url, ...extra });
   await until(async () => (await snapshot(base)).desk.records.length === 1, 'the record'); await gh.loaded();
   const url = 'https://github.com/o/app/pull/1';
   const send = async (over = {}) => { const r = await post(base, '/desk/post', { url, head: 'abc123', findings: [2, 0], note: 'Keep it short', ...over }); return [r.status, r.status === 204 ? null : await r.json()]; };
-  return { gh, send, url, base, file: () => fs.readFileSync(path.join(home, '.ghbus/reviews/o__app__1.json'), 'utf8') };
+  return { gh, send, url, base, file: () => fs.readFileSync(path.join(home, '.firefly/reviews/o__app__1.json'), 'utf8') };
 }
-test('the desk panel hands the ticked findings and my note to lantern-pr for the review desk, and calls GitHub for none of it', async t => {
-  const lpr = await deskStub(t), { gh, send, url, base, file } = await deskServer(t, { LANTERN_PR_URL: lpr.url });
+test('the desk panel hands the ticked findings and my note to firefly for the review desk, and calls GitHub for none of it', async t => {
+  const lpr = await deskStub(t), { gh, send, url, base, file } = await deskServer(t, { FIREFLY_URL: lpr.url });
   for (const bad of [{ findings: [] }, { findings: [0, 0] }, { findings: [4] }, { findings: [1] }, { findings: [-1] }, { findings: 'all' }, { note: 5 }, { note: 'x'.repeat(4001) }, { url: 'http://github.com/o/app/pull/1' }]) assert.strictEqual((await send(bad))[0], 400, JSON.stringify(bad));
   assert.strictEqual((await send({ url: 'https://github.com/o/app/pull/9' }))[0], 404);
   assert.strictEqual((await send({ head: 'old' }))[0], 409, 'notes the page never saw');
-  assert.deepStrictEqual(lpr.asked, [], 'nothing refused reached lantern-pr');
+  assert.deepStrictEqual(lpr.asked, [], 'nothing refused reached firefly');
   assert.deepStrictEqual((await snapshot(base)).desk.records[0].findings.map(f => f.title), ['Race', 'not a finding', 'No line', 'Unchecked'], 'the page gets every entry in its place in the file');
 
   assert.deepStrictEqual(await send(), [204, null]);
@@ -3554,17 +3557,17 @@ test('the desk panel hands the ticked findings and my note to lantern-pr for the
   assert.strictEqual(file(), JSON.stringify(deskRecord), 'the desk writes what it posted, not Lantern');
 });
 
-test('when no session holds the inbox, or lantern-pr is off or not answering, the panel hears why and nothing is sent', async t => {
+test('when no session holds the inbox, or firefly is off or not answering, the panel hears why and nothing is sent', async t => {
   const lpr = await deskStub(t);
   lpr.status = 409;
-  const held = await deskServer(t, { LANTERN_PR_URL: lpr.url });
+  const held = await deskServer(t, { FIREFLY_URL: lpr.url });
   assert.deepStrictEqual(await held.send(), [502, { error: 'No session holds the review desk\'s inbox, so nothing was sent.' }]);
-  assert.strictEqual(lpr.asked.length, 1, 'lantern-pr was asked, and refused');
-  const off = await deskServer(t, { LANTERN_PR_URL: '' });
-  assert.deepStrictEqual(await off.send(), [502, { error: 'lantern-pr is off, so the desk can\'t be asked.' }]);
+  assert.strictEqual(lpr.asked.length, 1, 'firefly was asked, and refused');
+  const off = await deskServer(t, { FIREFLY_URL: '' });
+  assert.deepStrictEqual(await off.send(), [502, { error: 'firefly is off, so the desk can\'t be asked.' }]);
   const closed = http.createServer(); await new Promise(r => closed.listen(0, '127.0.0.1', r)); const port = closed.address().port; await new Promise(r => closed.close(r));
-  const gone = await deskServer(t, { LANTERN_PR_URL: `http://127.0.0.1:${port}/events` });
-  assert.deepStrictEqual(await gone.send(), [502, { error: 'lantern-pr isn\'t answering, so nothing was sent.' }]);
+  const gone = await deskServer(t, { FIREFLY_URL: `http://127.0.0.1:${port}/events` });
+  assert.deepStrictEqual(await gone.send(), [502, { error: 'firefly isn\'t answering, so nothing was sent.' }]);
   assert.deepStrictEqual([held.gh.seen, off.gh.seen, gone.gh.seen], [[], [], []], 'no call to GitHub');
 });
 
@@ -3625,8 +3628,8 @@ test('the finding view gets the PR\'s change around each cited line, else the fi
     { severity: 'nit', title: 'Climbs out', file: '../secret', line: 1 },
     { severity: 'nit', title: 'No file' },
   ];
-  const base = await serve(t, { 'data/settings.json': '{"githubAccounts":["octo"]}', '.ghbus/reviews/o__app__1.json': JSON.stringify({ repo: 'o/app', pr: 1, kind: 'review', status: 'ready', head: 'abc1234', findings }),
-    '.ghbus/reviews/o__app__2.json': JSON.stringify({ repo: 'o/app', pr: 2, kind: 'review', status: 'ready', findings }) }, () => {}, { LANTERN_SECURITY: kc.security, LANTERN_GITHUB_API: `http://127.0.0.1:${stub.address().port}` });
+  const base = await serve(t, { 'data/settings.json': '{"githubAccounts":["octo"]}', '.firefly/reviews/o__app__1.json': JSON.stringify({ repo: 'o/app', pr: 1, kind: 'review', status: 'ready', head: 'abc1234', findings }),
+    '.firefly/reviews/o__app__2.json': JSON.stringify({ repo: 'o/app', pr: 2, kind: 'review', status: 'ready', findings }) }, () => {}, { LANTERN_SECURITY: kc.security, LANTERN_GITHUB_API: `http://127.0.0.1:${stub.address().port}` });
   await until(async () => (await snapshot(base)).desk.records.length === 2, 'the records');
   const code = async url => { const r = await post(base, '/desk/code', { url }); return [r.status, r.status === 200 ? await r.json() : null]; };
   await until(async () => (await code('https://github.com/o/app/pull/1'))[1]?.[0], 'the account to load');

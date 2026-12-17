@@ -11,14 +11,14 @@ typealias GitHubGet = (_ path: String) -> (status: Int, json: Any?) // an object
 func validFinding(_ f: Any) -> Bool { (f as? JSON).map { $0["severity"] is String && $0["title"] is String } ?? false }
 
 extension LanternServer {
-    var deskDir: String { (ProcessInfo.processInfo.environment["LANTERN_PR_DIR"] ?? HOME + "/.ghbus") + "/reviews" } // lantern-pr's folder, which it lets the same variable move
+    var deskDir: String { (ProcessInfo.processInfo.environment["FIREFLY_DIR"] ?? HOME + "/.firefly") + "/reviews" } // firefly's folder, which it lets the same variable move
 
     /// The calls to try, one per GitHub account Lantern has signed in, else one per top folder's `gh` (the way the PR query picks them).
     /// Runs on a background queue; `tokens` and `cwds` are what the main thread had.
     func githubCalls(tokens: [(String, JSON)], cwds: [String]) -> [GitHubGet] {
         if !tokens.isEmpty {
             return tokens.map { _, account in { path in
-                fetchAny(GH_API + path, headers: ["Authorization": "Bearer \(str(account["token"]))", "User-Agent": "lantern-pr", "Accept": "application/vnd.github+json"])
+                fetchAny(GH_API + path, headers: ["Authorization": "Bearer \(str(account["token"]))", "User-Agent": "lantern", "Accept": "application/vnd.github+json"])
             } }
         }
         return accountFolders(cwds.filter { git($0, ["rev-parse", "--is-inside-work-tree"]) != nil }).map { f in { path in
@@ -27,9 +27,9 @@ extension LanternServer {
         } }
     }
 
-    /// POST /desk/post { url, head, findings: [index], note }: asks the review desk, the session that holds lantern-pr's inbox, to write
+    /// POST /desk/post { url, head, findings: [index], note }: asks the review desk, the session that holds firefly's inbox, to write
     /// and post a review from the findings I ticked. The PR's record must exist, its findings must be the ones the page saw, and the
-    /// indices must be in range; lantern-pr (POST /desk-post-findings beside its event stream) hands it to that session. The desk posts
+    /// indices must be in range; firefly (POST /desk-post-findings beside its event stream) hands it to that session. The desk posts
     /// it and writes the review's link into the record's `posted`, which the panel shows. The answer is 204, or { error }.
     func postDesk(_ c: NWConnection, _ body: JSON?) {
         let fail = { (status: Int, error: String) in self.respond(c, status, "application/json", Data(jsonText(["error": error]).utf8)) }
@@ -42,7 +42,7 @@ extension LanternServer {
         guard given.allSatisfy({ all.indices.contains($0) && validFinding(all[$0]) }) else { return fail(400, "That finding isn't in the desk's notes.") }
         guard head == body?["head"] as? String ?? "" else { return fail(409, "The desk has new notes on this PR. Look again before posting.") }
         guard !PR_STREAM.isEmpty, let to = URL(string: PR_STREAM)?.deletingLastPathComponent().appendingPathComponent("desk-post-findings").absoluteString
-        else { return fail(502, "lantern-pr is off, so the desk can't be asked.") }
+        else { return fail(502, "firefly is off, so the desk can't be asked.") }
         let ask: JSON = ["url": url, "head": head, "findings": given.sorted(), "note": body?["note"] as? String ?? ""]
         DispatchQueue.global().async {
             let status = fetchAny(to, method: "POST", headers: ["Content-Type": "application/json"], body: ask).status
@@ -50,8 +50,8 @@ extension LanternServer {
                 switch status {
                 case 200: self.respond(c, 204)
                 case 409: fail(502, "No session holds the review desk's inbox, so nothing was sent.")
-                case 0: fail(502, "lantern-pr isn't answering, so nothing was sent.")
-                default: fail(502, "lantern-pr refused the request (status \(status)).")
+                case 0: fail(502, "firefly isn't answering, so nothing was sent.")
+                default: fail(502, "firefly refused the request (status \(status)).")
                 }
             }
         }

@@ -66,7 +66,7 @@ export const isSession = (x: unknown): x is Session => isRecord(x)
 /** A PR waiting on my review. */
 export interface Review extends FlyState { url: string; label: string; title: string | null; author?: Opt<string>; assigned?: Opt<boolean>; head?: Opt<string>; base?: Opt<string> } // head, base: its branches
 export const isReview = (x: unknown): x is Review => isRecord(x) && isString(x['url']) && isString(x['label']) && isStringOrNull(x['title']) && isString(x['need']) && optString(x['author']) && optBoolean(x['assigned']) && optString(x['head']) && optString(x['base']);
-/** One of the review desk's records (~/.ghbus/reviews, see the review-desk skill): an audit of a PR asked of me (kind review), a mention
+/** One of the review desk's records (~/.firefly/reviews, see the review-desk skill): an audit of a PR asked of me (kind review), a mention
  *  of me, or a follow-up (someone posted on a PR I reviewed or commented on). `url` is the PR's, from the server. */
 export const SEVERITIES = ['blocker', 'major', 'minor', 'nit']; // worst first; a finding with another severity counts as "other"
 export interface Finding { severity: string; title: string; file?: string | undefined; line?: string | number | undefined; detail?: string | undefined; explanation?: string | undefined; extra: [string, string][] } // explanation: Markdown, for the finding's own view; extra: any other text or number the desk wrote on it
@@ -80,7 +80,7 @@ export interface DeskRecord {
   postError?: string | undefined; // why the desk didn't post what I asked it to, when it says
 }
 export interface Sent { head: string; findings: number[] }
-/** The desk event: its records, newest first, and the inbox session (the desk's own, when one has claimed lantern-pr's inbox). */
+/** The desk event: its records, newest first, and the inbox session (the desk's own, when one has claimed firefly's inbox). */
 export interface Desk { records: DeskRecord[]; inbox: string | null }
 // The desk is a Claude session writing JSON by hand, so a record needs only what places it (repo, pr, kind, status, url); any other field
 // of the wrong type is left out, and a finding or post that can't be shown is dropped, never the whole record.

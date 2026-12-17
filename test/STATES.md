@@ -49,7 +49,7 @@ Hooks are posted async, so a queued prompt's UPS can land before the previous tu
 
 ## Background tasks
 
-A turn that ends with its own task open hands over to it (`awaits`): paused while the task is fresh, a finished turn waiting on me once it isn't. A `lantern-pr watch` is a standing listener for the session's PRs, so it never counts as open work.
+A turn that ends with its own task open hands over to it (`awaits`): paused while the task is fresh, a finished turn waiting on me once it isn't. A `firefly watch` (or `lantern-pr watch`, its old name) is a standing listener for the session's PRs, so it never counts as open work.
 
 | Situation | Inputs | Shows | Test |
 |---|---|---|---|
@@ -66,6 +66,8 @@ A turn that ends with its own task open hands over to it (`awaits`): paused whil
 | A Monitor the session started | Stop listing the Monitor | paused | `Stop counts a Monitor the session started (its launch carries taskId)` |
 | A `lantern-pr watch` running, fresh | Stop listing `lantern-pr watch --owner x` | waiting, "Finished its turn" | `state table: a turn ending with a lantern-pr watch running`, `a fresh lantern-pr watch isn't open work: a turn ending with only that running is a finished turn` |
 | A `lantern-pr watch` run by its full path | Stop listing `/…/bin/lantern-pr watch` | waiting, "Finished its turn" | `state table: a turn ending with a lantern-pr watch run by its full path` |
+| A `firefly watch` running | Stop listing `firefly watch --owner x` | waiting, "Finished its turn" | `state table: a turn ending with a firefly watch running` |
+| A `firefly watch` run by its full path | Stop listing `/…/bin/firefly watch` | waiting, "Finished its turn" | `state table: a turn ending with a firefly watch run by its full path` |
 | A watch beside a dev server | Stop listing both | paused, "Waiting on 1 background task" | `a fresh lantern-pr watch isn't open work: a turn ending with only that running is a finished turn` |
 | Only a watch open, its agents done (the demo's last Stop) | Stop listing the watch and finished agents | waiting, "Finished its turn" | `a turn ending with its four agents done and only its lantern-pr watch open is a plain finished turn (the demo's last Stop)` |
 | jwt's restarted watch, seeded and on its Stop | transcript, then Stop listing the watch | waiting | `jwt's restarted lantern-pr watch leaves its finished turn waiting, seeded and on its Stop` |
