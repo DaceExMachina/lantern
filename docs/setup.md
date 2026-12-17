@@ -92,11 +92,11 @@ The screensaver and the page are updated together, so after updating Lantern, ru
 
 GitHub status is optional. Turn it on and fireflies take on the colour of what each PR needs, and [PRs adrift](guide.md#fireflies-and-prs-adrift) show up.
 
-Open the settings menu (the compass icon at the bottom right) and click **Connect an account** under GitHub. Lantern shows a code. Enter it at github.com/login/device and approve Lantern's GitHub App, [lantern-pr](https://github.com/apps/lantern-pr).
+Open the settings menu (the compass icon at the bottom right) and click **Connect an account** under GitHub. Lantern shows a code. Enter it at github.com/login/device and approve Lantern's GitHub App, [lantern-connect](https://github.com/apps/lantern-connect).
 
-The app can only read pull requests, checks and statuses, and only on accounts and orgs where it's installed. [Install it](https://github.com/apps/lantern-pr/installations/new) on your account and any orgs whose PRs you want to see (the settings menu links there too). An org admin may need to approve. Lantern keeps the token in your macOS Keychain, and you can connect more than one account. Disconnecting deletes the token from the Keychain. To cut Lantern off completely, revoke the app in your GitHub settings.
+The app can only read pull requests, checks and statuses, and only on accounts and orgs where it's installed. [Install it](https://github.com/apps/lantern-connect/installations/new) on your account and any orgs whose PRs you want to see (the settings menu links there too). An org admin may need to approve. Lantern keeps the token in your macOS Keychain, and you can connect more than one account. Disconnecting deletes the token from the Keychain. To cut Lantern off completely, revoke the app in your GitHub settings.
 
-Every two minutes Lantern asks GitHub, once per account, for your open PRs and the reviews requested from you. Merged and closed PRs drop out. If [lantern-pr](https://github.com/DaceExMachina/lantern-pr) is running on your Mac (at `127.0.0.1:8788`, or wherever `LANTERN_PR_URL` points; set it empty to turn this off) and its GitHub App is subscribed to pull request, review, comment and check events, changes show within a few seconds. The two-minute check keeps running as the backstop.
+Every two minutes Lantern asks GitHub, once per account, for your open PRs and the reviews requested from you. Merged and closed PRs drop out. If [firefly](https://github.com/DaceExMachina/firefly) is running on your Mac (at `127.0.0.1:8788`, or wherever `FIREFLY_URL` points; set it empty to turn this off) and its GitHub App is subscribed to pull request, review, comment and check events, changes show within a few seconds. The two-minute check keeps running as the backstop.
 
 Rather use your own `gh`? With no account connected, turn it on with:
 

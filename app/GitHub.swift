@@ -5,9 +5,9 @@ import Foundation
 
 let GH = [ProcessInfo.processInfo.environment["LANTERN_GH"], HOME + "/.local/bin/gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
     .compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0) } ?? "gh" // an app's PATH is minimal, so look in the usual places
-// lantern-pr (github.com/DaceExMachina/lantern-pr, a GitHub App called ghbus) streams GitHub's webhooks on this Mac: its events make a refresh come sooner.
+// firefly (github.com/DaceExMachina/firefly) streams GitHub's webhooks on this Mac: its events make a refresh come sooner.
 // The two-minute poll stays as it is, since a stream that's up doesn't prove webhooks are reaching it.
-let PR_STREAM = ProcessInfo.processInfo.environment["LANTERN_PR_URL"] ?? "http://127.0.0.1:8788/events" // empty means off
+let PR_STREAM = ProcessInfo.processInfo.environment["FIREFLY_URL"] ?? "http://127.0.0.1:8788/events" // empty means off
 let CLIENT_ID = "Iv23liGsGuBVmd5HoOSn", KEYCHAIN = "lantern-pr"
 // Where GitHub lives and which `security` to run, so a test can point them at stand-ins (never the real Keychain).
 let GH_WEB = ProcessInfo.processInfo.environment["LANTERN_GITHUB_WEB"] ?? "https://github.com", GH_API = ProcessInfo.processInfo.environment["LANTERN_GITHUB_API"] ?? "https://api.github.com"
@@ -192,7 +192,7 @@ extension LanternServer {
                 ? folders.map { f in { ghGraphql(f.cwd, me, reviews: wantReviews) } }
                 : tokens.map { login, account in {
                     var c = account
-                    let ask = { (q: String) -> (status: Int, json: JSON?) in fetch(GH_API + "/graphql", method: "POST", headers: ["Authorization": "Bearer \(str(c["token"]))", "User-Agent": "lantern-pr"], body: ["query": q]) }
+                    let ask = { (q: String) -> (status: Int, json: JSON?) in fetch(GH_API + "/graphql", method: "POST", headers: ["Authorization": "Bearer \(str(c["token"]))", "User-Agent": "lantern"], body: ["query": q]) }
                     var expired = false
                     let data = allPages(PR_GQL, me, reviews: wantReviews) { q in
                         var r = ask(q)
@@ -323,11 +323,11 @@ extension LanternServer {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.lanternPRDue = false; self.refreshGitHub() }
     }
     // Each event that could change a PR's need, title or last update refreshes the lot through refreshGitHub, rather than
-    // being applied from its payload. When lantern-pr isn't there (or goes) it tries again, backing off to every 30s.
+    // being applied from its payload. When firefly isn't there (or goes) it tries again, backing off to every 30s.
     func listenLanternPR() {
         guard !PR_STREAM.isEmpty else { return }
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 60 // lantern-pr pings every 20s, so a silent minute is a dead stream
+        config.timeoutIntervalForRequest = 60 // firefly pings every 20s, so a silent minute is a dead stream
         let session = URLSession(configuration: config)
         let url = URL(string: PR_STREAM + "?event=pull_request,pull_request_review,pull_request_review_comment,issue_comment,check_run,check_suite,status")!
         Task {
@@ -336,19 +336,19 @@ extension LanternServer {
                 if let (lines, response) = try? await session.bytes(from: url) {
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     if status != 200 {
-                        if status != answered { answered = status; print("lantern-pr answered \(status) at \(PR_STREAM); trying again quietly") }
+                        if status != answered { answered = status; print("firefly answered \(status) at \(PR_STREAM); trying again quietly") }
                     } else {
                         // it counts as connected once it says something (a ping, at least), so one that closes straight away keeps backing off
                         var heard = false
                         do {
                             for try await line in lines.lines {
-                                if !heard { heard = true; backoff = 1; answered = 200; print("lantern-pr connected at \(PR_STREAM): GitHub changes show as they happen") }
+                                if !heard { heard = true; backoff = 1; answered = 200; print("firefly connected at \(PR_STREAM): GitHub changes show as they happen") }
                                 guard line.hasPrefix("data: "), let e = parse(Data(line.utf8.dropFirst(6))) as? JSON else { continue }
                                 if str(e["event"]) == "issue_comment" && ((e["payload"] as? JSON)?["issue"] as? JSON)?["pull_request"] == nil { continue } // an issue's, not a PR's
                                 await MainActor.run { self.refreshSoon() }
                             }
                         } catch {}
-                        if heard { print("lantern-pr lost: GitHub changes show at the next two-minute check until it's back") }
+                        if heard { print("firefly lost: GitHub changes show at the next two-minute check until it's back") }
                     }
                 }
                 try? await Task.sleep(nanoseconds: UInt64(backoff * 1e9))
@@ -410,7 +410,7 @@ extension LanternServer {
                 let t = post(GH_WEB + "/login/oauth/access_token", ["device_code": device, "grant_type": "urn:ietf:params:oauth:grant-type:device_code"])
                 if str(t["error"]) == "slow_down" { wait += 5 }
                 else if let c = credential(t) {
-                    guard let login = fetch(GH_API + "/user", headers: ["Authorization": "Bearer \(str(c["token"]))", "User-Agent": "lantern-pr"]).json?["login"] as? String else { break }
+                    guard let login = fetch(GH_API + "/user", headers: ["Authorization": "Bearer \(str(c["token"]))", "User-Agent": "lantern"]).json?["login"] as? String else { break }
                     saveCredential(login, c)
                     DispatchQueue.main.async {
                         self.accounts[login] = c

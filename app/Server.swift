@@ -13,7 +13,7 @@ let WAITING_EXPIRE_MS = (Double(ProcessInfo.processInfo.environment["LANTERN_WAI
 let SEED_RECENT_MS = 15.0 * 60 * 1000 // on startup, also bring back any session whose transcript moved this recently
 let TITLE_EVERY_MS = 15.0 * 1000
 // A session waiting on background tasks counts as working while one is younger than this, or one of its agents was heard
-// from this recently; past both (a dev server, a stuck agent, a long `lantern-pr watch`), it's a finished turn waiting on me.
+// from this recently; past both (a dev server, a stuck agent, a long `firefly watch`), it's a finished turn waiting on me.
 let TASK_FRESH_MS = (Double(ProcessInfo.processInfo.environment["LANTERN_TASK_FRESH_SECONDS"] ?? "") ?? 30 * 60) * 1000
 // ponytail: how long a finished turn waits on the GitHub refresh its Stop asked for (waitsOnCI). It only has to cover one
 // round trip (refreshSoon's 1.5 s debounce plus the gh call); a refresh that fails or never answers lands it after this.
@@ -142,8 +142,8 @@ final class Re {
 let RESUME_MS = 45_000.0 // how long a ghost's resume gets to show up as a live session before the ghost flies back (stale.ts RESUME_S)
 let UUID_RE = Re("^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$", .caseInsensitive)
 let PR_CREATE = Re("\\bgh\\s+pr\\s+create\\b")
-// A `lantern-pr watch` a session keeps running is a standing listener for its PRs, not work a turn handed over (Stop).
-let PR_WATCH = Re("(^|[/\\s])lantern-pr\\s+watch\\b")
+// A `firefly watch` a session keeps running is a standing listener for its PRs, not work a turn handed over (Stop).
+let PR_WATCH = Re("(^|[/\\s])(?:firefly|lantern-pr)\\s+watch\\b")
 let PR_URL = Re("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+")
 
 /// An insertion-ordered map, like a JS Map: setting an existing key keeps its place.
@@ -201,7 +201,7 @@ final class LanternServer {
     var clients: [ObjectIdentifier: NWConnection] = [:]
     var reviews: [JSON] = [] // open PRs waiting on my review, from every account the sessions' folders use
     var stale: [JSON] = [] // the wisps: my open PRs that no session owns, oldest first (stale proper: also untouched for a week, staleCount)
-    var desk: [JSON] = [] // the review desk's records (~/.ghbus/reviews, one file per PR), newest first, each with its url
+    var desk: [JSON] = [] // the review desk's records (~/.firefly/reviews, one file per PR), newest first, each with its url
     var sentDesk = "{}" // the desk event as last sent: { records, inbox }
     /// The PRs the reviews dropdown can list: those asking for my review and those the desk has a record on. A setting kept per PR drops the rest.
     var listedPRs: Set<String> { Set(reviews.map { str($0["url"]) } + desk.map { str($0["url"]) }) }
@@ -230,7 +230,7 @@ final class LanternServer {
     var githubEpoch = 0 // counts clearGitHub, so a refresh that began before one can tell its answer is out of date
     var lastResults: [String: (at: Double, data: JSON)] = [:] // each GitHub query's last answer, by top folder or account (GitHub.swift refreshGitHub)
     var refreshing = false, refreshAgain = false // a refresh asked for while one runs goes once more straight after it
-    var lanternPRDue = false // a refresh a lantern-pr event asked for is on its way (GitHub.swift refreshSoon)
+    var lanternPRDue = false // a refresh a firefly event asked for is on its way (GitHub.swift refreshSoon)
     var mirror: URL? // a preview's: the live app's /events, whose sessions it shows instead of finding its own (see follow())
     // the test server replaces it, since the machine running the tests may well be locked
     var screenLocked = { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true }
@@ -445,12 +445,12 @@ final class LanternServer {
         let kept = pins.filter { sessions[str($0["id"])] != nil }
         if kept.count != pins.count { settings["pinned"] = kept; settingsChanged() }
     }
-    /// The review desk (a Claude session, see the review-desk skill) writes one JSON file per PR into ~/.ghbus/reviews. A file that
+    /// The review desk (a Claude session, see the review-desk skill) writes one JSON file per PR into ~/.firefly/reviews. A file that
     /// isn't there whole yet, or isn't a record, is skipped. A record's links are kept only when they go to GitHub: its url (else
     /// its PR's, which is also what the page keys it by), the posted comment's, the ask's and each post's. The pages also get the inbox session
-    /// (lantern-pr keeps its id in ~/.ghbus/inbox): the desk's own session, which the detail panel's "Talk it over" brings up.
+    /// (firefly keeps its id in ~/.firefly/inbox): the desk's own session, which the detail panel's "Talk it over" brings up.
     func refreshDesk() {
-        let bus = ProcessInfo.processInfo.environment["LANTERN_PR_DIR"] ?? HOME + "/.ghbus", dir = deskDir // lantern-pr's folder, which it lets the same variable move
+        let bus = ProcessInfo.processInfo.environment["FIREFLY_DIR"] ?? HOME + "/.firefly", dir = deskDir // firefly's folder, which it lets the same variable move
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".json") }
         let records: [JSON] = names.compactMap { name in
             guard var r = FileManager.default.contents(atPath: dir + "/" + name).flatMap(parse) as? JSON,
@@ -761,7 +761,7 @@ final class LanternServer {
     }
 
     /// A turn that ended with nothing to ask (`finished`) waits on CI, not on me, while a check run is going on one of its open
-    /// PRs (lantern-pr wakes the session when they finish), and until the GitHub refresh its Stop asked for has answered, so a
+    /// PRs (firefly wakes the session when they finish), and until the GitHub refresh its Stop asked for has answered, so a
     /// push just before the Stop doesn't land it on the old answer first (for REFRESH_WAIT_MS at most). Never past TASK_FRESH_MS from the Stop, like a
     /// background task: a check run stuck in the queue lets go. A refresh that sees its checks finish clears `finished`
     /// (GitHub.swift refreshGitHub), so a re-run after that doesn't lift a turn that already landed.
