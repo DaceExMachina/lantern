@@ -1,7 +1,7 @@
 // The animation: one frame of the lantern, flame, moths, threads and fireflies.
 
 import { live } from './live';
-import { $, AMBIENT, byId, nth, CHAIN, CX, CY, FLAME_BASE, FLAME_STRETCH, HEAT_COLUMN, LANTERN_SPAN, PLUME, SINGE_REL, SMOKE, SMOKERS, SMOKE_REL, TRAIL, VIEW, WING_REACH, WING_SIDE, WING_UP, caster, cross, dot, facesFlame, flightFrame, lerp3, pathOf, ringPoint, ringPolar, roof, SIZE, stretch, unit, wing3d } from './scene';
+import { $, AMBIENT, byId, nth, CHAIN, CX, CY, FLAME_BASE, FLAME_STRETCH, HEAT_COLUMN, LANTERN_SPAN, PLUME, SINGE_REL, SMOKE, SMOKERS, SMOKE_REL, TRAIL, VIEW, WING_REACH, WING_SIDE, WING_UP, caster, cross, dot, facesFlame, flightFrame, lerp3, pathOf, ringPoint, ringPolar, roof, SIZE, stretch, turned, unit, wing3d } from './scene';
 import { devButton, devSlider, devToggle } from '../dev';
 import { COOL, FACET_TONES, GUST, HOP, LAG, MOTH_CALL, MOTH_IDLE, MOTH_SINGED, WARM, bakeCutouts, drawHang, fakeFlame, fakeLamp, flickerFollow, hash, mix, paperBounce, paperSoft, paperWind, perchAt, seeded, style, sway, tintFor, wobble } from './lanterns';
 import { demo, el, hoverArea, quiet, sessionMoth, sessions, sync } from './state';
@@ -995,17 +995,22 @@ export function mothMove(m: Moth, { tx, ty, ease, needsMe }: Aim, dt: number, s:
   m.lastAim = needsMe ? m.perchAim : undefined; m.lastT = [tx, ty];
   if (!needsMe) tx += GUST(s) * 1.8; // a flying moth leans into the wind but gives a little, about a third of the lantern's sway; the spring eases it
   [m.x, m.vx] = settle(m.x, m.vx || 0, tx, ease, dt); [m.y, m.vy] = settle(m.y, m.vy || 0, ty, ease, dt);
+  // It faces the way it flies, once it's clearly going that way, and keeps the way it came in when it lands. Each starts
+  // facing its own way, so moths already on the lantern when the page opens don't all match.
+  m.face ??= seeded(hash(m.key + ':face'))() < 0.5 ? -1 : 1;
+  if (faceTravel && !needsMe && Math.abs(m.vx) > FACE_SPEED) m.face = m.vx > 0 ? 1 : -1;
   const top = m.leaving ? -Infinity : roof() + WING_REACH * m.size; // under the app's drag strip, wings and all; one leaving flies out past it
   if (m.y < top) { m.y = top; m.vy = 0; }
   // lean gently into the direction of travel, eased so position jitter doesn't shake it
   // each landing settles at its own angle around the outward direction, so moths on the lantern don't all match
   if (needsMe && !m.wasLanded) m.landJitter = ((m.rand || Math.random)() * 2 - 1) * 15;
   m.wasLanded = needsMe;
-  // and each one slowly turns to face its own way, but only as far as it's rolled toward side-on: seen from above a
-  // moth points up (flying away from you), and by fully side-on it can turn up to 60 degrees; upright again to land
+  // and, with facing off (faceTravel), each one slowly turns in the screen plane, but only as far as it's rolled toward
+  // side-on: up to 60 degrees by fully side-on, upright again to land. Side-on, that pitches it nose over tail, which
+  // is why facing the way it flies (scene.ts turned) replaces it.
   const lean = needsMe ? 0 : Math.max(-15, Math.min(15, m.vx * 0.25));
   const sideOn = Math.min(1, Math.abs(m.roll || 0) / (80 * Math.PI / 180));
-  const facing = needsMe ? 0 : 60 * sideOn * (0.6 * Math.sin(s * 0.13 + m.phase * 3) + 0.4 * Math.sin(s * 0.29 + m.phase * 5));
+  const facing = needsMe || faceTravel ? 0 : 60 * sideOn * (0.6 * Math.sin(s * 0.13 + m.phase * 3) + 0.4 * Math.sin(s * 0.29 + m.phase * 5));
   m.tilt = (m.tilt || 0) + (lean + facing - (m.tilt || 0)) * Math.min(1, dt * 3);
 }
 
@@ -1014,6 +1019,11 @@ export function mothMove(m: Moth, { tx, ty, ease, needsMe }: Aim, dt: number, s:
 // at `beat`, a wing `lag` behind the other, on a beat `height` high.
 const wingRate = (key: string) => 0.88 + seeded(hash(key + ':wings'))() * 0.24;
 const wingLift = (beat: number, lag: number, height = 1) => height * 80 * Math.PI / 180 * (0.7 * Math.sin(beat - lag) + 0.3);
+
+// Moths face the way they fly (mothMove, mothWings); off, every moth faces right and turns sideways as it rolls side-on.
+// FACE_SPEED: how fast (units a second) a moth has to be crossing the screen before it turns to face that way.
+let faceTravel = devToggle('Moths', 'facing', 'face the way they fly', true, 'Moths turn round to face the way they fly, and land facing the way they came in. Off: every moth faces right', v => { faceTravel = v; });
+const FACE_SPEED = 4;
 
 // The wings in 3D: flapping in flight, folding as the moth lands, and turned onto the lantern's paper once it has.
 // Returns both wings' points, for their shading.
@@ -1043,6 +1053,11 @@ function mothWings(m: Moth, { tx, ty, flap, needsMe }: Aim, dt: number, s: numbe
   const swayed = (v: Vec3): Vec3 => [v[0] * Math.cos(sw) - v[1] * Math.sin(sw), v[0] * Math.sin(sw) + v[1] * Math.cos(sw), v[2]];
   const fly = flightFrame(m.roll), f = m.fold;
   const T = unit(lerp3(fly.T, swayed(tj), f)), n1 = lerp3(fly.N, swayed(n0), f), N = unit(lerp3(n1, T, -dot(n1, T)));
+  // Facing left, it's mirrored across the screen in flight and along the paper once landed (scene.ts turned), yawing
+  // round in about half a second.
+  const turnTo = faceTravel && m.face === -1 ? Math.PI : 0;
+  m.yaw = (m.yaw ??= turnTo) + (turnTo - m.yaw) * Math.min(1, dt * 5); // a new moth starts facing its way
+  const face = turned({ T, N }, m.yaw, unit(lerp3([1, 0, 0], swayed(cross(n0, t0)), f)), unit(lerp3([0, 0, 1], swayed(n0), f)));
   // At rest the folded wings sit nearly together, and a breath opens and closes them once, very slowly. In flight
   // each wing's angle comes from its lift.
   m.open = (m.open || 0) + ((resting ? 1 : 0) - (m.open || 0)) * Math.min(1, dt * 1.5);
@@ -1052,7 +1067,7 @@ function mothWings(m: Moth, { tx, ty, flap, needsMe }: Aim, dt: number, s: numbe
   // at rest the wings sit nearly together
   const landOpen = 0.05 + 0.05 * m.open + 0.75 * breath;
   const openAt = (lag: number, extra: number) => (Math.PI / 2 - wingLift(beat, lag, height)) * (1 - f) + (landOpen + extra) * f;
-  const upPts = wing3d(WING_UP, T, N, openAt(0, 0), sweep * (1 - f)), sidePts = wing3d(WING_SIDE, T, N, openAt(0.18, 0.06), sweep * (1 - f));
+  const upPts = wing3d(WING_UP, face.T, face.N, openAt(0, 0), sweep * (1 - f), face.B), sidePts = wing3d(WING_SIDE, face.T, face.N, openAt(0.18, 0.06), sweep * (1 - f), face.B);
   // The nearer wing paints on top: the front path takes whichever it is. Moving a path to the end of its group instead
   // leaks its old renderer in WebKit every time, and a flying moth's wings swap places every beat.
   const [far, near] = upPts.depth > sidePts.depth ? [sidePts, upPts] : [upPts, sidePts];
@@ -1081,8 +1096,10 @@ export function mothColour(m: Moth, needsMe: boolean, far: Wing, near: Wing, dt:
   let wing = mix(mix(mix(mix(m.tint ?? MOTH_IDLE, MOTH_IDLE, m.plain), pal('glow'), lit * 0.45), singed ? MOTH_SINGED : MOTH_CALL, m.cool), '#2B2440', 0.45 * backlit * m.plain);
   if (m.scorch?.hit) wing = mix(wing, SCORCH_CHAR, scorchFlight(m.scorch.t).char);
   // A point (ox, oy) on the moth as drawn, scaled and turned with it: its wings hinge at (-2, -6) from m.x, m.y and reach about
-  // 18 up and to the right, so their middle sits about (3, -13) off. Halos are haze only: no hot centre.
-  const ta = (m.tilt ?? 0) * Math.PI / 180, on = (ox: number, oy: number): Point => [m.x + m.size * (ox * Math.cos(ta) - oy * Math.sin(ta)), m.y + m.size * (ox * Math.sin(ta) + oy * Math.cos(ta))];
+  // 18 up and to the right (mirrored about the joint as it turns to face left), so their middle sits about (3, -13) off.
+  // Halos are haze only: no hot centre.
+  const ta = (m.tilt ?? 0) * Math.PI / 180, mx = Math.cos(m.yaw ?? 0);
+  const on = (ox: number, oy: number): Point => { ox = -2 + (ox + 2) * mx; return [m.x + m.size * (ox * Math.cos(ta) - oy * Math.sin(ta)), m.y + m.size * (ox * Math.sin(ta) + oy * Math.cos(ta))]; };
   if (m.shine) { // gold for a message it sent or got (messages.ts), in a faint warm halo round the wings' middle
     wing = mix(wing, GOLD, goldLook.tint * m.shine);
     addFlyLight(...on(3, -13), FIREFLY_BLOOM * (2.4 + 0.6 * m.shine), -goldLook.glow * m.shine, GOLD);
