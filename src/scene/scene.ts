@@ -56,15 +56,16 @@ export const WING_REACH = (w => w * EYE / Math.sqrt(EYE * EYE - w * w))(Math.max
 // AU, across it AN) is placed on a frame of directions: T along the body, N the way a folded wing stands (out of the
 // surface the moth rests on, or toward the viewer in flight), and B = N x T sideways. `open` is the wing's angle from
 // N: 0 is folded upright, 90 degrees spread flat along B. `sweep` tips it along the body as it rises. Projected with
-// perspective, so a tip swells as it comes closer while the joint stays put.
+// perspective, so a tip swells as it comes closer while the joint stays put. A mirrored moth passes its own B (the
+// mirror of N x T, which is minus N' x T'), so its wings land where the mirror puts them.
 /** A wing's outline projected on the screen, with how near the viewer it is and which way it faces. */
 export type Wing = Point[] & { depth: number; normal: Vec3 };
 export const cross = (u: Vec3, v: Vec3): Vec3 => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
 export const dot = (u: Vec3, v: Vec3) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
 export const unit = (v: Vec3): Vec3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
 export const lerp3 = (u: Vec3, v: Vec3, t: number): Vec3 => [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t, u[2] + (v[2] - u[2]) * t];
-export function wing3d(pts: Point[], T: Vec3, N: Vec3, open: number, sweep = 0): Wing {
-  const B = cross(N, T), c = Math.cos(open), sn = Math.sin(open);
+export function wing3d(pts: Point[], T: Vec3, N: Vec3, open: number, sweep = 0, B = cross(N, T)): Wing {
+  const c = Math.cos(open), sn = Math.sin(open);
   let depth = 0;
   const flat = pts.map(([x, y]): Point => {
     const a = x * AU[0] + y * AU[1], r = x * AN[0] + y * AN[1], up = Math.abs(r) * c, out = r * sn, a2 = a + sweep * up;
@@ -84,6 +85,18 @@ export const facesFlame = (normal: Vec3, dx: number, dy: number) => (Math.sign(n
 // In flight the body lies along AU and the wings spread across the screen, lifting toward the viewer; `roll` turns
 // the whole moth around its body axis: 0 is seen from above, 90 degrees fully side-on.
 export const flightFrame = (roll: number): { T: Vec3, N: Vec3 } => ({ T: [AU[0], AU[1], 0], N: [AN[0] * Math.sin(roll), AN[1] * Math.sin(roll), Math.cos(roll)] });
+// A moth is drawn facing right; facing left it is that moth's mirror image, across the plane through its up and the
+// viewer (`mirror` is that plane's normal: across the screen in flight, along the paper once landed). `turn` runs from
+// 0 (as drawn) to π (mirrored); in between, each point swings its distance toward the viewer (along `depth`) out
+// sideways, so the moth comes round side-on. Wing3d takes the B returned here.
+// Rotating it 180 degrees about the screen's vertical instead turns its back away: the wings then lift away from the
+// viewer and shrink with perspective, where they swell. Rotating it in the screen plane (its tilt) only works seen from
+// above: side-on, the view runs along the moth's sideways axis, so that pitches it over onto its back.
+export function turned({ T, N }: { T: Vec3, N: Vec3 }, turn: number, mirror: Vec3 = [1, 0, 0], depth: Vec3 = [0, 0, 1]) {
+  const c = Math.cos(turn), s = Math.sin(turn);
+  const m = (v: Vec3): Vec3 => { const k = (c - 1) * dot(v, mirror) + s * dot(v, depth); return [v[0] + k * mirror[0], v[1] + k * mirror[1], v[2] + k * mirror[2]]; };
+  return { T: m(T), N: m(N), B: m(cross(N, T)) };
+}
 export function flapWing(pts: Point[], lift: number, sweep: number, roll = 0) { const f = flightFrame(roll); return wing3d(pts, f.T, f.N, Math.PI / 2 - lift, sweep); }
 // What a moth's shadow needs: the middle of its wings in the scene and how far they reach, so the shadow narrows and
 // widens with each wingbeat. x, y, tilt (degrees) and scale are the moth's own transform.

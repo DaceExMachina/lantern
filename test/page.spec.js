@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterEach, test, vi } from 'vitest';
 import { layOut } from './page.js';
 import { live } from '../src/scene/live';
-import { $, AN, AU, EYE, FLAME_STRETCH, SIZE, WING_SIDE, WING_UP, cross, dot, facesFlame, flapWing, lerp3, ringHome, unit, wing3d } from '../src/scene/scene';
+import { $, AN, AU, EYE, FLAME_STRETCH, SIZE, WING_SIDE, WING_UP, cross, dot, facesFlame, flapWing, flightFrame, lerp3, ringHome, turned, unit, wing3d } from '../src/scene/scene';
 import { HOP, STYLES, applyStyle, makeCandle, perchAt, style } from '../src/scene/lanterns';
 import { FIDGET, TWIST_MAX, drawLight, fidgetSlot, mothTarget, rot, stepFlame, swayAngle, swing, swingLantern, twist } from '../src/scene/frame';
 import { pencilShows } from '../src/scene/pencil';
@@ -399,6 +399,25 @@ test('a wing faces the flame on the side its lit face turns to', () => {
   const lift = [AN[0], AN[1]]; // the side WING_SIDE spreads to
   assert.strictEqual(facesFlame(up, lift[0], lift[1]), 0, 'the flame on the side the wing opens to is behind its seen face');
   assert.strictEqual(facesFlame(up, -lift[0], -lift[1]), 1, 'the flame across the body lights its seen face');
+});
+
+// A moth flying left is the mirror image of one flying right, at every roll and point in its wingbeat: same shape, x
+// flipped, its back still the same way up, its wings swelling toward the viewer as they lift, and each wing lit the same
+// by a flame mirrored with it.
+test('a moth facing left is the mirror of one facing right, still the right way up', () => {
+  const mirror = ([x, y, z]) => [-x, y, z], fmt = v => v.map(c => c.toFixed(2)).join(', ');
+  for (const roll of [0, 0.6, -0.6, -1.4, 1.4]) { // first the way up: its back (N) as far up or down the screen either way
+    const right = flightFrame(roll), left = turned(right, Math.PI);
+    assert.ok(Math.abs(left.N[1] - right.N[1]) < 1e-9, `roll ${roll}: facing left its back points ${fmt(left.N)}, facing right ${fmt(right.N)}`);
+  }
+  for (const roll of [0, 0.6, -0.6, -1.4, 1.4]) for (const lift of [-0.3, 0.4, 1.2]) for (const [name, wing] of [['WING_UP', WING_UP], ['WING_SIDE', WING_SIDE]]) {
+    const right = flightFrame(roll), left = turned(right, Math.PI), at = `${name} roll ${roll} lift ${lift}`;
+    for (const [v, was] of [[left.T, right.T], [left.N, right.N]]) assert.ok(Math.hypot(...v.map((c, i) => c - mirror(was)[i])) < 1e-9, `${at}: ${v} is the mirror of ${was}`);
+    const r = wing3d(wing, right.T, right.N, Math.PI / 2 - lift, 0.2), l = wing3d(wing, left.T, left.N, Math.PI / 2 - lift, 0.2, left.B);
+    r.forEach(([x, y], i) => assert.ok(Math.hypot(l[i][0] + x, l[i][1] - y) < 1e-9, `${at}: point ${i} is at ${l[i]}, the mirror of ${x},${y}`));
+    assert.ok(Math.abs(l.depth - r.depth) < 1e-9, `${at}: as near the viewer (${l.depth} against ${r.depth})`);
+    for (const [dx, dy] of [[20, -40], [-30, 10], [5, 60]]) assert.strictEqual(facesFlame(l.normal, -dx, dy), facesFlame(r.normal, dx, dy), `${at}: lit the same by a flame at ${-dx},${dy}`);
+  }
 });
 
 test('the candle\'s vine comes from its seed and the length of its trunk alone: a taller window shows more of the same vine', async () => {
