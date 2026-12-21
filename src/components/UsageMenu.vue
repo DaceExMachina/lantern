@@ -73,12 +73,16 @@ const popup = computed(() => {
   const mac = { name: 'macOS', n: 1, cpu: (cpuElse - procCpu) * cores(), mem: memElse - procMem, help: "The kernel, the GPU and compressed memory, plus system processes Lantern can't read" };
   const elseUse = groupUse('else', v.else, sort.value, Math.round(cpuElse - procCpu) || mac.mem >= 102.4 ? mac : undefined); // an older server sends none: the row is then plain
   const all = [...rows, { id: '', name: 'everything else', c: ELSE, cpu: cpuElse, mem: memElse, cmp: cmpElse, memPct: memElse / total * 100, cpuHot: 0, memHot: 0, cpuTip: '', memTip: '', app: false, rest: !!elseUse }, app];
-  const w = (n: number) => `${Math.max(0, n).toFixed(2)}%`;
+  const w = (n: number) => `${Math.min(100, Math.max(0, n)).toFixed(2)}%`;
+  // Process CPU and RAM are sampled apart from the Mac's own figure, so the parts can add up to more than the header (everything else never drops below its own
+  // processes). The bars shrink them all in proportion to fit the header's share; the rows and their tracks keep their real numbers.
+  const fit = (cap: number, parts: number[]) => Math.min(1, cap / (parts.reduce((a, n) => a + n, 0) || 1));
+  const cpuK = fit(cpuPct.value, all.map(r => r.cpu)), memK = fit(memPct.value, all.map(r => r.memPct));
   return {
     rows: all.map(r => ({ ...r, key: r.id || r.name, cpuText: `${Math.round(r.cpu)}%`, memText: gb(r.mem), memShade: shade(r.c, r.cmp, r.mem), cpuW: w(r.cpu), memW: w(r.memPct), btn: !!(r.id || r.app || r.rest), use: r.id ? sessionUse(v, r.id, sort.value) : r.app ? groupUse('lantern', v.lantern, sort.value) : r.rest ? elseUse : null })),
     blocks: [
-      { kind: 'cpu' as const, num: `${Math.round(v.mac.cpu)}%`, of: 'of all cores', segs: all.map(r => ({ key: r.id || r.name, id: r.id, btn: !!(r.id || r.app || r.rest), c: r.c, w: w(r.cpu), shade: {}, tip: `${r.name} · ${Math.round(r.cpu)}% CPU` })) },
-      { kind: 'mem' as const, num: (used / 1024).toFixed(1), of: `of ${Math.round(total / 1024)} GB${squeezed.value ? `, ${squeezedText(squeezed.value)}` : ''}`, segs: all.map(r => ({ key: r.id || r.name, id: r.id, btn: !!(r.id || r.app || r.rest), c: r.c, w: w(r.memPct), shade: shade(r.c, r.cmp, r.mem), tip: `${r.name} · ${gb(r.mem)} RAM${r.cmp >= 102.4 ? `, ${squeezedText(r.cmp)}` : ''}` })) }],
+      { kind: 'cpu' as const, num: `${Math.round(v.mac.cpu)}%`, of: 'of all cores', segs: all.map(r => ({ key: r.id || r.name, id: r.id, btn: !!(r.id || r.app || r.rest), c: r.c, w: w(r.cpu * cpuK), shade: {}, tip: `${r.name} · ${Math.round(r.cpu)}% CPU` })) },
+      { kind: 'mem' as const, num: (used / 1024).toFixed(1), of: `of ${Math.round(total / 1024)} GB${squeezed.value ? `, ${squeezedText(squeezed.value)}` : ''}`, segs: all.map(r => ({ key: r.id || r.name, id: r.id, btn: !!(r.id || r.app || r.rest), c: r.c, w: w(r.memPct * memK), shade: shade(r.c, r.cmp, r.mem), tip: `${r.name} · ${gb(r.mem)} RAM${r.cmp >= 102.4 ? `, ${squeezedText(r.cmp)}` : ''}` })) }],
   };
 });
 
