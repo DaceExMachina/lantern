@@ -364,3 +364,13 @@ test('in a narrow window the readout is gone, and back when the window widens', 
   expect(w2.find('#usageButton').exists()).toBe(true);
   vi.unstubAllGlobals();
 });
+
+test('the split bars never run past the Mac\'s own share when the parts over-count it', async () => {
+  // 2 cores: b is 70% and a 40% of the Mac, Lantern 1%, the rest 10%, 121% in all against a Mac at 88% CPU; RAM's parts (8 + 9 + 0.3 + 8 GB) against 12 GB used
+  const u = { ...usage, mac: { ...usage.mac, cpu: 88, used: 12288 }, sessions: { a: { cpu: 80, mem: 9000, n: 2 }, b: { cpu: 140, mem: 8192, n: 5 } } };
+  const { w } = await mounted(u);
+  const [cpu, mem] = w.findAll('#usage .bar').map(b => widths(b.element).reduce((a, n) => a + n, 0));
+  expect(cpu).toBeCloseTo(88, 0); // the header's 88%, the parts shrunk in proportion
+  expect(mem).toBeCloseTo(37.5, 0); // 12288 of 32768 MB
+  w.unmount();
+});
