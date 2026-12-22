@@ -47,7 +47,7 @@ async function serve(t, files = {}, prep = () => {}, extra = {}) {
   prep(home);
   // Port 0: the server takes whichever port is free and says which once it's listening, so no other process can take
   // it first and a slow start only takes longer.
-  const env = { HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), LANTERN_DATA: path.join(home, 'data'), LANTERN_PORT: '0', LANTERN_WEB: ROOT, PATH: path.join(home, 'no-bin'), LANTERN_TAILSCALE: path.join(home, 'no-bin/tailscale'), // not the real Tailscale
+  const env = { HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), LANTERN_DATA: path.join(home, 'data'), LANTERN_PORT: '0', LANTERN_WEB: ROOT, PATH: path.join(home, 'no-bin'), LANTERN_TAILSCALE: path.join(home, 'no-bin/tailscale'), LANTERN_REX: path.join(home, 'no-bin/rex'), // not the real Tailscale or Rex
     TZ: Intl.DateTimeFormat().resolvedOptions().timeZone, ...extra }; // days are local, so the server reads them in our zone
   const child = spawn(BIN, [], { env, stdio: ['ignore', 'pipe', 'ignore'] });
   t.after(() => child.kill());
@@ -1208,10 +1208,9 @@ test('a session with no process known goes on the next sweep once its transcript
 });
 
 // One tab holds one session: a session starting in a tab replaces the one that was there, when that one has no process left.
-test('a new session in the same iTerm tab replaces the old one, and other tabs are left alone', async t => {
+const sameTab = (header, tab) => async t => {
   const base = await serve(t);
-  const tab = n => `w0t0p0:0000000${n}-0000-4000-8000-00000000000a`;
-  const hook = (id, iterm) => fetch(base + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-iterm-session': iterm },
+  const hook = (id, at) => fetch(base + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json', [header]: at },
     body: JSON.stringify({ session_id: id, hook_event_name: 'Stop', cwd: '/work', last_assistant_message: 'Done.' }) });
   await hook(UUID(1), tab(1));
   await hook(UUID(2), tab(2));
@@ -1219,7 +1218,9 @@ test('a new session in the same iTerm tab replaces the old one, and other tabs a
   await hook(UUID(3), tab(1));
   const sessions = await until(async () => { const s = (await snapshot(base)).sessions; return s.some(x => x.id === UUID(3)) && s; }, 'the new session to land');
   assert.deepStrictEqual(sessions.map(x => x.id).sort(), [UUID(2), UUID(3)]);
-});
+};
+test('a new session in the same iTerm tab replaces the old one, and other tabs are left alone', sameTab('x-iterm-session', n => `w0t0p0:0000000${n}-0000-4000-8000-00000000000a`));
+test('a new session in the same Rex pane replaces the old one, and other panes are left alone', sameTab('x-rex-block', n => `block:0000000${n}-0000-7000-8000-00000000000a`));
 
 test('a new session in a tab leaves the session there alone while its process still runs', async t => {
   const base = await serve(t), tab = 'w0t0p0:00000001-0000-4000-8000-00000000000a';
@@ -3122,6 +3123,51 @@ test('focusing a VS Code or Hyper session hands its shell\'s pid to the companio
   await focus(7, 'x', 'Hyper', 'com.apple.finder');
   assert.deepStrictEqual(heard, ['900002\n'], 'the shell\'s pid, and nothing else, reaches the plugin');
   assert.match(t.output(), /^activate \/.*\/Finder\.app$/m);
+});
+
+// Rex is driven through its CLI (stubbed here, logging what it's asked). A click shows the session's pane: its session and tab
+// in the Rex app, the pane focused in the tab; a seeded session's pane comes from its process's environment. Resuming types
+// the command into a new Rex session's shell, so the shell's own setup applies. The test server hands activation to its
+// output, so nothing here pulls focus.
+test('with the Rex app open, a click shows the session\'s Rex pane and a resume opens in a new Rex session', async t => {
+  const rex = '#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/rex.log"\ncase "$*" in\n' +
+    '*"client ls"*) echo \'{"clients":[{"client_id":"client:cli","info":{"kind":"cli"}},{"client_id":"client:app","info":{"kind":"app"}}]}\';;\n' +
+    '*"block inspect"*) echo \'{"session_id":"session:s1","block":{"window_id":"window:w1"}}\';;\n' +
+    '*" new "*) echo \'{"session_id":"session:s2","initial_windows":[{"block_ids":["block:b2"]}]}\';;\nesac\n';
+  const block = 'block:00000001-0000-7000-8000-00000000000a', seeded = 'block:00000002-0000-7000-8000-00000000000a';
+  const ps = `#!/bin/sh\n[ "$*" = "-E -p 900001 -o command=" ] && echo "claude TERM=xterm REX_BLOCK=${seeded} HOME=/x"\nexit 0\n`;
+  let home;
+  const base = await serve(t, { 'no-bin/rex': rex, 'no-bin/ps': ps }, h => {
+    home = h;
+    for (const bin of ['rex', 'ps']) fs.chmodSync(path.join(h, 'no-bin', bin), 0o755);
+  }, { LANTERN_HAND_ACTIVATION: '1' });
+  const log = () => fs.existsSync(path.join(home, 'rex.log')) ? fs.readFileSync(path.join(home, 'rex.log'), 'utf8') : '';
+  const hook = (id, headers, ev = 'Stop') => fetch(base + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ session_id: id, hook_event_name: ev, cwd: '/w/it\'s', last_assistant_message: 'Done.' }) });
+
+  await hook(UUID(1), { 'x-rex-block': block, 'x-term-program': 'rex' });
+  await until(async () => (await snapshot(base)).sessions.some(x => x.id === UUID(1)), 'the Rex session to land');
+  assert.strictEqual((await post(base, '/focus', { id: UUID(1) })).status, 204);
+  assert.deepStrictEqual(log().trim().split('\n'), ['--autostart=false client ls --json', `--autostart=false block inspect ${block} --json`,
+    `--autostart=false focus ${block} -s session:s1`, '--autostart=false -C client:app do session.select session_id=session:s1 window_id=window:w1']);
+
+  // a session that says nothing of its terminal (as a seeded one): its pid's environment names the pane
+  await hook(UUID(2), { 'x-claude-pid': '900001' });
+  await until(async () => (await snapshot(base)).sessions.some(x => x.id === UUID(2)), 'the quiet session to land');
+  fs.rmSync(path.join(home, 'rex.log'));
+  assert.strictEqual((await post(base, '/focus', { id: UUID(2) })).status, 204);
+  assert.ok(log().includes(`focus ${seeded} -s session:s1`), `the pane from its environment is focused: ${log()}`);
+
+  // bookmark it, end it, resume it: `claude --resume` in its folder, typed into the new session's shell
+  assert.strictEqual((await post(base, '/settings', { bookmarks: [UUID(1)] })).status, 204);
+  await hook(UUID(1), {}, 'SessionEnd');
+  await until(async () => !(await snapshot(base)).sessions.some(x => x.id === UUID(1)), 'the session to end');
+  fs.rmSync(path.join(home, 'rex.log'));
+  assert.strictEqual((await post(base, '/resume', { id: UUID(1) })).status, 204);
+  assert.deepStrictEqual(log().split('\n').slice(1), ['--autostart=false new it\'s --json',
+    `--autostart=false send -s session:s2 -b block:b2 cd '/w/it'\\''s' && claude --resume ${UUID(1)}`, '',
+    '--autostart=false -C client:app do session.select session_id=session:s2', '']);
+  assert.match(t.output(), /^activate \/.*Rex\.app$/m, 'Rex comes forward');
 });
 
 // Tailscale serve proxies the tailnet name to the server and passes the visitor's Host on, with no port or :443. That name is

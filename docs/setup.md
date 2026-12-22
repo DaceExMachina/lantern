@@ -53,6 +53,7 @@ Clicking the header of a moth's card brings its session to the front. How it doe
 |---|---|
 | iTerm2 | Selects its tab. Sessions from before a Lantern restart are matched by tab title. |
 | Terminal | Selects its tab, found by the session's tty. |
+| Rex | Shows its session and tab in the Rex app and focuses its pane, with the `rex` CLI. The app needs Remote Control switched on in its settings. |
 | The Claude desktop app | Opens that session in the app. |
 | VS Code | Brings forward the window with the session's folder, and selects its terminal if [Lantern's extension](guide.md#vs-code-and-hyper-companions) is installed. |
 | Cursor and other VS Code forks | Brings forward the window with the session's folder, or opens one. |
@@ -134,6 +135,6 @@ To read them, look at `reviewPriority` in `settings.json`, or in the `settings` 
 - **The prebuilt app is Apple silicon only.** On an Intel Mac, the installer builds it from source.
 - **The screensaver leans on WebKit settings Apple doesn't document.** It's tested on macOS 26.
 - **GitHub status is github.com only.** A session owns a PR when it ran `gh pr create` in Bash, so PRs opened through an MCP tool or the website aren't linked to a session.
-- **Resuming a ghost moth's session opens iTerm2**, whatever terminal you use.
+- **Resuming a ghost moth's session opens a new Rex session while the Rex app is open, and iTerm2 otherwise**, whatever terminal you use.
 - **The card reads English.** Any sentence ending in "?" counts as a question (a full-width "？" doesn't), and the `**You:**` and `**Blocker:**` footer lines are matched in English.
 - **Local processes are trusted.** The server listens on 127.0.0.1 only and answers only requests addressed to 127.0.0.1 or localhost, or to this Mac's own tailnet name (so `tailscale serve` to your phone keeps working; Lantern asks the Tailscale CLI for the name), but it has no auth token, so any process running as you on your Mac can send it events and press its buttons. That's fine on a single-user Mac.

@@ -109,7 +109,7 @@ export function openCard(id: string) {
   const z = sessionMoth(id)?.zone ?? ghosts.get(id)?.zone;
   if (z && !z.off) { enterZone(z); live.expanded = true; paint(); }
 }
-/** A running session comes to the front, as its moth's double click does; an ended one resumes in a new iTerm2 tab, as its ghost's does. */
+/** A running session comes to the front, as its moth's double click does; an ended one resumes in a new terminal (Rex or iTerm2), as its ghost's does. */
 export function goToSession(id: string, running: boolean) { hideCard(); post(running ? '/focus' : '/resume', { id }); }
 export function cycleSnooze(id: string) { sessionMoth(id)?.zone.menu?.(); }
 /** Focus mode on for session `id` (frame.ts steps every other moth back), or off if it's on for it already. */
