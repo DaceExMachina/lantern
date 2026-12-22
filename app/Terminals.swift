@@ -127,7 +127,7 @@ func bringForward(_ app: String) -> Bool {
 
 // MARK: Rex, through its CLI
 
-let REX_APP = "com.superlogical.rex"
+let REX_APP = ProcessInfo.processInfo.environment["LANTERN_REX_APP"] ?? "com.superlogical.rex" // the tests name another app
 let REX_BLOCK_RE = Re("^block:[0-9a-f-]{36}$") // REX_BLOCK, the pane a terminal runs in
 /// The rex CLI and the Rex app connected to its server (the one that shows sessions), or nil without either. The CLI is the
 /// one on PATH, else the one inside Rex.app; LANTERN_REX names another, which the tests use.

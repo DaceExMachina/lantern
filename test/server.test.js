@@ -3140,7 +3140,7 @@ test('with the Rex app open, a click shows the session\'s Rex pane and a resume 
   const base = await serve(t, { 'no-bin/rex': rex, 'no-bin/ps': ps }, h => {
     home = h;
     for (const bin of ['rex', 'ps']) fs.chmodSync(path.join(h, 'no-bin', bin), 0o755);
-  }, { LANTERN_HAND_ACTIVATION: '1' });
+  }, { LANTERN_HAND_ACTIVATION: '1', LANTERN_REX_APP: 'com.apple.finder' }); // Finder stands in for Rex.app, which CI doesn't have
   const log = () => fs.existsSync(path.join(home, 'rex.log')) ? fs.readFileSync(path.join(home, 'rex.log'), 'utf8') : '';
   const hook = (id, headers, ev = 'Stop') => fetch(base + '/event', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify({ session_id: id, hook_event_name: ev, cwd: '/w/it\'s', last_assistant_message: 'Done.' }) });
@@ -3167,7 +3167,7 @@ test('with the Rex app open, a click shows the session\'s Rex pane and a resume 
   assert.deepStrictEqual(log().split('\n').slice(1), ['--autostart=false new it\'s --json',
     `--autostart=false send -s session:s2 -b block:b2 cd '/w/it'\\''s' && claude --resume ${UUID(1)}`, '',
     '--autostart=false -C client:app do session.select session_id=session:s2', '']);
-  assert.match(t.output(), /^activate \/.*Rex\.app$/m, 'Rex comes forward');
+  assert.match(t.output(), /^activate \/.*\/Finder\.app$/m, 'Rex comes forward');
 });
 
 // Tailscale serve proxies the tailnet name to the server and passes the visitor's Host on, with no port or :443. That name is
