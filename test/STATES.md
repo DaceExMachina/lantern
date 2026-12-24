@@ -178,7 +178,7 @@ After a restart, sessions come back from their transcripts (recent ones) and fro
 | Seeded from a transcript alone, waiting | seeded, quiet past the expiry | gone (it never proved it's alive) | same test |
 | Closed, no process known, its transcript ends on the exit write (`cost-state`) | hooks without pids, then the transcript's last line | gone at the next sweep | `a session with no process known goes on the next sweep once its transcript says it closed; one still running, or with a live process, stays` |
 | Killed before it could write that (no `cost-state`) | hooks without pids, quiet | gone at the expiry | `a session with no known process goes once quiet past the expiry, or the longer one while a hook left it waiting` |
-| A new session in the same iTerm tab | hooks with the tab id | the old one gone | `a new session in the same iTerm tab replaces the old one, and other tabs are left alone` |
+| A new session in the same iTerm tab or Rex pane | hooks with the tab or pane id | the old one gone | `a new session in the same iTerm tab replaces the old one, and other tabs are left alone`, `a new session in the same Rex pane replaces the old one, and other panes are left alone` |
 | … while the old one's process still runs | hooks with the tab id | both stay | `a new session in a tab leaves the session there alone while its process still runs` |
 
 ## Side sessions

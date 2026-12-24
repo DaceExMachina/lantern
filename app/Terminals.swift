@@ -125,6 +125,46 @@ func bringForward(_ app: String) -> Bool {
     return true
 }
 
+// MARK: Rex, through its CLI
+
+let REX_APP = ProcessInfo.processInfo.environment["LANTERN_REX_APP"] ?? "com.superlogical.rex" // the tests name another app
+let REX_BLOCK_RE = Re("^block:[0-9a-f-]{36}$") // REX_BLOCK, the pane a terminal runs in
+/// The rex CLI and the Rex app connected to its server (the one that shows sessions), or nil without either. The CLI is the
+/// one on PATH, else the one inside Rex.app; LANTERN_REX names another, which the tests use.
+struct Rex {
+    let cli: String, app: String
+    static func connected() -> Rex? {
+        let env = ProcessInfo.processInfo.environment
+        let bundled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: REX_APP).map { $0.path + "/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" }
+        let candidates = env["LANTERN_REX"].map { [$0] } ?? (env["PATH"] ?? "").split(separator: ":").map { "\($0)/rex" } + [bundled].compactMap { $0 }
+        guard let cli = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else { return nil }
+        // ponytail: the first app; a server with several Macs' apps attached would want the one on this Mac
+        let clients = Rex(cli: cli, app: "").json(["client", "ls"])?["clients"] as? [JSON] ?? []
+        guard let app = clients.first(where: { ($0["info"] as? JSON)?["kind"] as? String == "app" })?["client_id"] as? String else { return nil }
+        return Rex(cli: cli, app: app)
+    }
+    /// Every command talks to the running server: --autostart=false, so a click never starts one.
+    func call(_ args: [String]) -> Bool { run(cli, ["--autostart=false"] + args).ok }
+    func json(_ args: [String]) -> JSON? { parse(Data(run(cli, ["--autostart=false"] + args + ["--json"]).out.utf8)) as? JSON }
+    /// Shows the app on a session, on one of its tabs if given.
+    func select(_ session: String, _ window: String? = nil) -> Bool {
+        call(["-C", app, "do", "session.select", "session_id=" + session] + (window.map { ["window_id=" + $0] } ?? []))
+    }
+    /// Shows a pane: its session and tab in the app, with the pane focused within the tab.
+    func show(_ block: String) -> Bool {
+        guard let b = json(["block", "inspect", block]), let session = b["session_id"] as? String,
+              let window = (b["block"] as? JSON)?["window_id"] as? String else { return false }
+        return call(["focus", block, "-s", session]) && select(session, window)
+    }
+    /// A new session whose shell gets `line` typed into it, so the line goes through the interactive shell and its
+    /// .zshrc functions. A command given to `rex new` itself runs as a program, which skips those functions.
+    func open(_ label: String, typing line: String) -> Bool {
+        guard let s = json(["new", label]), let session = s["session_id"] as? String,
+              let block = ((s["initial_windows"] as? [JSON])?.first?["block_ids"] as? [String])?.first else { return false }
+        return call(["send", "-s", session, "-b", block, line + "\n"]) && select(session)
+    }
+}
+
 /// Brings a session's terminal tab, or its session in the Claude app, to the front. iTerm2 is handled by the caller,
 /// which can look its tabs up. Falls back to just bringing the terminal app forward. Every value used here was checked
 /// against a pattern when it arrived, and none of them goes through a shell.
@@ -137,6 +177,9 @@ func focusElsewhere(_ s: JSON) -> Bool {
        let local = appSessions().first(where: { $0.cli == str(s["id"]) })?.local, Re("^local_[A-Za-z0-9-]{1,64}$").test(local) {
         return open(["-g", "claude://code/continue?session=" + local]) && bringForward("com.anthropic.claudefordesktop")
     }
+    // Rex shows the pane through its CLI. A seeded session hasn't said which pane, but its process's environment has it.
+    let block = s["rex"] as? String ?? (term.isEmpty || term == "rex" ? Re("REX_BLOCK=(block:[0-9a-f-]{36})").match(run("ps", ["-E", "-p", pid, "-o", "command="]).out)?[1] : nil)
+    if let block, let rex = Rex.connected(), rex.show(block) { _ = bringForward(REX_APP); return true }
     let terminal = terminalOf(pid), bundle = terminal.map { $0.binary.components(separatedBy: "/Contents/MacOS/")[0] }
     let activate = { bringForward(!app.isEmpty ? app : bundle ?? "") }
     switch term {
@@ -174,6 +217,8 @@ func focusElsewhere(_ s: JSON) -> Bool {
             _ = open(["-g", "vscode://lantern.focus/focus?pid=" + shell])
         }
         return activate()
+    case "rex": // its panes run under its server, not under the app, so the app isn't among their ancestors
+        return bringForward(REX_APP)
     case "Hyper": // Lantern's Hyper plugin (hyper/) shows the tab or pane, when it's installed
         if let shell = terminal?.shell { showHyperSession(shell) }
     default: // kitty only takes remote commands when its kitty.conf allows them (allow_remote_control, listen_on)

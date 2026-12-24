@@ -586,12 +586,13 @@ final class LanternServer {
         // the Claude Code process the hook ran under ($PPID). One session can run in several (the Claude app and a terminal
         // `claude --resume`), so each one goes in `pids`, the latest hook's last (focusing uses it).
         if let pid = e["pid"] as? String, Re("^[0-9]{1,9}$").test(pid), let p = Int(pid) { s["pids"] = (s["pids"] as? [Int] ?? []).filter { $0 != p } + [p] }
-        let iterm = ((e["iterm"] as? String) ?? "").components(separatedBy: ":").last! // ITERM_SESSION_ID looks like w0t1p0:<uuid>
-        if UUID_RE.test(iterm) {
-            s["iterm"] = iterm
+        // its terminal tab: an iTerm2 session (ITERM_SESSION_ID looks like w0t1p0:<uuid>) or a Rex pane
+        let iterm = ((e["iterm"] as? String) ?? "").components(separatedBy: ":").last!, rex = (e["rex"] as? String) ?? ""
+        for (key, tab) in [("iterm", iterm), ("rex", rex)] where (key == "iterm" ? UUID_RE : REX_BLOCK_RE).test(tab) {
+            s[key] = tab
             // a new session in a tab replaces whichever one was there before it, unless that one still has a process running
             // (a `claude` started from inside it shares the tab id)
-            if joining { for (other, o) in sessions.items where str(o["iterm"]) == iterm && !(o["pids"] as? [Int] ?? []).contains(where: { kill(pid_t($0), 0) == 0 || errno == EPERM }) { sessions[other] = nil; agents[other] = nil } }
+            if joining { for (other, o) in sessions.items where str(o[key]) == tab && !(o["pids"] as? [Int] ?? []).contains(where: { kill(pid_t($0), 0) == 0 || errno == EPERM }) { sessions[other] = nil; agents[other] = nil } }
         }
         // which terminal (or app) runs it, so a click can bring the right window to the front; see focusTerminal
         for (key, pattern) in [("term", "^[A-Za-z0-9._ -]{1,40}$"), ("app", "^[A-Za-z0-9.-]{1,100}$"), ("pane", "^[0-9]{1,9}$"), ("kitty", "^(unix|tcp):[^\\s'\"]{1,200}$")] {
@@ -1051,7 +1052,7 @@ final class LanternServer {
         if post && req.url == "/event" {
             guard json else { return respond(c, 415) }
             guard var e = body else { return respond(c, 200) }
-            e["iterm"] = req.headers["x-iterm-session"]; e["pid"] = req.headers["x-claude-pid"]
+            e["iterm"] = req.headers["x-iterm-session"]; e["rex"] = req.headers["x-rex-block"]; e["pid"] = req.headers["x-claude-pid"]
             e["term"] = req.headers["x-term-program"]; e["app"] = req.headers["x-term-app"]
             e["pane"] = req.headers["x-term-pane"]; e["kitty"] = req.headers["x-kitty-socket"]
             // every event passes through one serial queue, so they're handled in the order they came
@@ -1062,7 +1063,8 @@ final class LanternServer {
             }
             return
         }
-        // Resume an old session, behind a dead moth or a bookmark: a new iTerm tab in its folder running `claude --resume <id>`.
+        // Resume an old session, behind a dead moth or a bookmark: `claude --resume <id>` typed into a new terminal in its folder.
+        // That's a new Rex session when the Rex app is open, else a new iTerm2 tab.
         // Only sessions that own something on the stale list, or are bookmarked, can be resumed this way.
         if json && req.url == "/resume" {
             guard let id = body?["id"] as? String, UUID_RE.test(id),
@@ -1073,7 +1075,8 @@ final class LanternServer {
             let shell = "cd '\(cwd.replacingOccurrences(of: "'", with: "'\\''"))' && claude --resume \(id)"
             let script = shell.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
             DispatchQueue.global().async {
-                let r = run("osascript", ["-e", """
+                let rex = Rex.connected()
+                let ok = rex.map { $0.open((cwd as NSString).lastPathComponent, typing: shell) } ?? run("osascript", ["-e", """
                     tell application "iTerm2"
                       if (count of windows) = 0 then
                         create window with default profile
@@ -1082,9 +1085,9 @@ final class LanternServer {
                       end if
                       tell current session of current window to write text "\(script)"
                     end tell
-                    """], timeout: 30)
-                if r.ok { _ = bringForward("com.googlecode.iterm2") }
-                DispatchQueue.main.async { if !r.ok { self.resuming[id] = nil; self.broadcast() }; self.respond(c, r.ok ? 204 : 500) } // a failed one: the ghost comes back
+                    """], timeout: 30).ok
+                if ok { _ = bringForward(rex == nil ? "com.googlecode.iterm2" : REX_APP) }
+                DispatchQueue.main.async { if !ok { self.resuming[id] = nil; self.broadcast() }; self.respond(c, ok ? 204 : 500) } // a failed one: the ghost comes back
             }
             return
         }

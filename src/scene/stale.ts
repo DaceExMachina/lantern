@@ -33,7 +33,7 @@ function makeWisp(p: StalePR): Wisp {
 
 // Ghost moths: an old session that made some of the stale PRs drifts faintly in the background, the same moth as the
 // flying ones, flapping the same way, but pale and nearly see-through. Hovering shows the session and its stale PRs;
-// a double click resumes it in a new iTerm tab. At most 8, the most recently active; older ones drift lower and fainter.
+// a double click resumes it in a new terminal (Rex or iTerm2). At most 8, the most recently active; older ones drift lower and fainter.
 // Like the wisps' light, they're drawn by the background shader (background.ts drawGhosts), not the SVG: anything moving
 // in the SVG makes WebKit repaint the scene under it every frame, the Moroccan's masked brass and lace included. Their
 // hover areas are plain circles (card.ts), not SVG ones, for the same reason.

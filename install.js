@@ -22,7 +22,7 @@ const EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 
 // Runs in the background (async), gives up after 1s, never fails: Claude Code never waits on the lantern.
 // The terminal's own ids (each empty outside that terminal) and the app it runs in let clicking a moth bring that
 // terminal tab, or the Claude app's session, to the front.
-const COMMAND = `curl -s -m 1 -H 'Content-Type: application/json' -H "X-Iterm-Session: $ITERM_SESSION_ID" -H "X-Claude-Pid: $PPID" ` +
+const COMMAND = `curl -s -m 1 -H 'Content-Type: application/json' -H "X-Iterm-Session: $ITERM_SESSION_ID" -H "X-Rex-Block: $REX_BLOCK" -H "X-Claude-Pid: $PPID" ` +
   `-H "X-Term-Program: $TERM_PROGRAM" -H "X-Term-App: $__CFBundleIdentifier" -H "X-Term-Pane: $WEZTERM_PANE$KITTY_WINDOW_ID" -H "X-Kitty-Socket: $KITTY_LISTEN_ON" ` +
   `--data-binary @- ${URL}/event >/dev/null 2>&1; exit 0 ${MARK}`;
 
